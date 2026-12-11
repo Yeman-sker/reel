@@ -128,7 +128,7 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 				_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
 			}
 
-			// Primary Tier-5 Royal Iris Gradient (#7B5EC2 -> #6448A8) Export button
+			// Primary Tier-5 Matte Morandi Slate-Violet (#554B6E) Export button
 			exportLabel := "导出"
 			if a.ctrl.Exporting {
 				if a.ctrl.ExportProgress > 0 {
@@ -730,7 +730,7 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 						})
 					}
 
-					// Tier-5 Royal Iris Gradient (#7B5EC2 -> #6448A8) Open button (R_Card = 12px)
+					// Tier-5 Matte Morandi Slate-Violet (#554B6E) Open button (R_Card = 12px)
 					openBtn := ui.Box(c.Key("welcome-open")).
 						Padding(11, 26).
 						Cursor(ui.CursorPointer)

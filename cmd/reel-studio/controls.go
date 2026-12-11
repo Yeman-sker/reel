@@ -66,17 +66,13 @@ var (
 	colIrisDeep     = ui.Hex("#6B4FA8")            // Tier 4: Deep Iris (playhead cap, viewfinder L-brackets, active cue core, reset text)
 	colIrisDeepGlow = ui.RGBA(107, 79, 168, 0.30)  // Tier 4: Focused iris shadow
 
-	// Tier 5: Royal Iris Gradient for primary CTA buttons (Export / Open Project)
-	colIrisCTATop      = ui.Hex("#7B5EC2")            // Normal top
-	colIrisCTABot      = ui.Hex("#6448A8")            // Normal bottom (>6:1 contrast with white)
-	colIrisCTAHoverTop = ui.Hex("#876BD0")            // Hover top
-	colIrisCTAHoverBot = ui.Hex("#6F53B6")            // Hover bottom
-	colIrisCTAPressed  = ui.Hex("#5A3F9B")            // Pressed fill
-	colIrisRoyal       = ui.Hex("#5C419E")            // Emblem aperture dot
-	colIrisCTARim      = ui.RGBA(243, 239, 250, 0.42) // 1px soft lavender top inner highlight
-	colIrisCTABorder   = ui.RGBA(92, 65, 158, 0.28)   // Crisp iris outer hairline
-	colIrisCTAShadow   = ui.RGBA(107, 79, 168, 0.26)  // Luminous iris diffused shadow (zero muddy black)
-	colIrisCTAContact  = ui.RGBA(92, 65, 158, 0.14)   // Soft contact shadow
+	// Tier 5: Matte Morandi Slate-Violet (#554B6E) for primary CTA buttons (flat anodized finish, zero plastic gradient)
+	colIrisCTA        = ui.Hex("#554B6E")            // Normal matte solid
+	colIrisCTAHover   = ui.Hex("#5F547A")            // Hover matte solid
+	colIrisCTAPressed = ui.Hex("#4A4161")            // Pressed matte solid
+	colIrisRoyal      = ui.Hex("#554B6E")            // Emblem aperture dot
+	colIrisCTARim     = ui.RGBA(255, 255, 255, 0.16) // 0.5px subtle matte edge hairline
+	colIrisCTAShadow  = ui.RGBA(24, 21, 32, 0.08)    // Restrained neutral cool-gray contact shadow (zero colored glow)
 
 	colStatusGreen = ui.RGB(52, 199, 134)
 	colStatusAmber = ui.RGB(216, 154, 62)
@@ -93,22 +89,20 @@ func drawGlassIsland(p *ui.Painter, r ui.Rect, radius float32) {
 	p.Stroke(inner, colGlassRim, max(radius-0.75, 0), 1.2)
 }
 
-// drawPrimaryIrisButton paints a luminous Royal Iris primary CTA with subtle vertical
-// gradient, soft iris diffused shadow, and 1px lavender inner highlight rim.
+// drawPrimaryIrisButton paints a flat matte Morandi slate-violet (#554B6E) primary CTA
+// with restrained neutral ground shadow and ultra-fine 0.5px rim — zero gradient, zero glow.
 func drawPrimaryIrisButton(p *ui.Painter, r ui.Rect, rad float32, hovered, pressed bool) {
-	p.Shadow(r, rad, 0, 8, 22, 0, colIrisCTAShadow)
-	p.Shadow(r, rad, 0, 2, 6, 0, colIrisCTAContact)
+	p.Shadow(r, rad, 0, 2, 6, 0, colIrisCTAShadow)
+	fill := colIrisCTA
 	switch {
 	case pressed:
-		p.Fill(r, colIrisCTAPressed, rad)
+		fill = colIrisCTAPressed
 	case hovered:
-		p.FillGradient(r, ui.LinearGradient{From: colIrisCTAHoverTop, To: colIrisCTAHoverBot, Angle: 180}, rad)
-	default:
-		p.FillGradient(r, ui.LinearGradient{From: colIrisCTATop, To: colIrisCTABot, Angle: 180}, rad)
+		fill = colIrisCTAHover
 	}
-	p.Stroke(r, colIrisCTABorder, rad, 1)
-	inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: max(r.W-2, 0), H: max(r.H-2, 0)}
-	p.Stroke(inner, colIrisCTARim, max(rad-1, 0), 1)
+	p.Fill(r, fill, rad)
+	inner := ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: max(r.W-1, 0), H: max(r.H-1, 0)}
+	p.Stroke(inner, colIrisCTARim, max(rad-0.5, 0), 0.5)
 }
 
 type sliderDragState struct {

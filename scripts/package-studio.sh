@@ -128,10 +128,10 @@ ctx.setStrokeColor(CGColor(red: 0.812, green: 0.761, blue: 0.918, alpha: 0.65))
 ctx.setLineWidth(4)
 ctx.strokePath()
 
-// Deep Royal Iris (#5C419E) center lens aperture dot with Tier-3 Morandi Iris halo
+// Matte Morandi Slate-Violet (#554B6E) center lens aperture dot with Tier-3 Morandi Iris halo
 ctx.setFillColor(CGColor(red: 0.557, green: 0.447, blue: 0.784, alpha: 0.24))
 ctx.fillEllipse(in: CGRect(x: 512 - 50, y: 512 - 50, width: 100, height: 100))
-ctx.setFillColor(CGColor(red: 0.361, green: 0.255, blue: 0.620, alpha: 1.0))
+ctx.setFillColor(CGColor(red: 0.333, green: 0.294, blue: 0.431, alpha: 1.0))
 ctx.fillEllipse(in: CGRect(x: 512 - 26, y: 512 - 26, width: 52, height: 52))
 
 guard let img = ctx.makeImage() else { fatalError("makeImage failed") }
