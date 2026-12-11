@@ -63,11 +63,16 @@ func ParseRegion(s string) (Region, error) {
 }
 
 type RecordTarget struct {
-	WindowID uint32  `json:"window_id,omitempty"`
-	AppName  string  `json:"app_name,omitempty"`
-	BundleID string  `json:"bundle_id,omitempty"`
-	PID      int     `json:"pid,omitempty"`
-	Region   *Region `json:"region,omitempty"`
+	WindowID  uint32   `json:"window_id,omitempty"`
+	AppName   string   `json:"app_name,omitempty"`
+	BundleID  string   `json:"bundle_id,omitempty"`
+	PID       int      `json:"pid,omitempty"`
+	Region    *Region  `json:"region,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	CDPWS     string   `json:"cdp_ws,omitempty"`
+	ViewportW int      `json:"viewport_w,omitempty"`
+	ViewportH int      `json:"viewport_h,omitempty"`
+	Selectors []string `json:"selectors,omitempty"`
 }
 
 type RecordConfig struct {
@@ -308,6 +313,10 @@ func ResolveCompositeBounds(target RecordTarget, windows []WindowInfo) (Region, 
 // FinalizeTakeBundle probes the recorded video, renders proxy/contact-sheet.jpg,
 // and writes the self-contained immutable Take Bundle directory.
 func FinalizeTakeBundle(ctx context.Context, cfg RecordConfig, videoAbsPath string, events []take.Event, markers []take.Marker) (*take.Bundle, error) {
+	return FinalizeTakeBundleWithUI(ctx, cfg, videoAbsPath, events, markers, nil)
+}
+
+func FinalizeTakeBundleWithUI(ctx context.Context, cfg RecordConfig, videoAbsPath string, events []take.Event, markers []take.Marker, uiBounds []take.UIElement) (*take.Bundle, error) {
 	if _, err := os.Stat(videoAbsPath); err != nil {
 		return nil, fmt.Errorf("capture: recorded video missing %s: %w", videoAbsPath, err)
 	}
@@ -346,8 +355,9 @@ func FinalizeTakeBundle(ctx context.Context, cfg RecordConfig, videoAbsPath stri
 				ContactSheet: "proxy/contact-sheet.jpg",
 			},
 		},
-		Events:  events,
-		Markers: markers,
+		Events:   events,
+		Markers:  markers,
+		UIBounds: uiBounds,
 	}
 	if err := take.Write(absOut, bundle); err != nil {
 		return nil, err

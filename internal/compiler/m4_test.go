@@ -252,3 +252,58 @@ func TestSequenceRefAndCycleDetection(t *testing.T) {
 		t.Fatalf("expected SEQUENCE_REF_CYCLE diagnostic, got %+v", res.Diagnostics)
 	}
 }
+
+func TestTargetUIBoundsFocusSolving(t *testing.T) {
+	b := makeTestTake("web-take")
+	b.UIBounds = []take.UIElement{
+		{
+			ID:     "pricing-cta",
+			Role:   "button",
+			Tag:    "button",
+			Text:   "Start Free Trial",
+			Bounds: take.NormalizedRect{X: 0.62, Y: 0.34, W: 0.24, H: 0.14},
+		},
+	}
+
+	proj := &authoring.Project{
+		SchemaVersion: authoring.SchemaVersion,
+		ID:            "ui-bounds-test",
+		Title:         "UI Bounds Focus",
+		Output:        authoring.OutputSpec{Width: 1920, Height: 1080, FPSNum: 60, FPSDen: 1},
+		Composition: []authoring.Node{
+			{
+				ID:         "seg-web",
+				Kind:       authoring.NodeSegment,
+				DurationMs: 2000,
+				Segment: &authoring.SegmentSpec{
+					Take: "web-take",
+					Camera: []authoring.CameraCue{
+						{ID: "cam-cta", At: "200ms", DurationMs: 1200, TargetUI: "pricing-cta", Spotlight: 0.75},
+						{ID: "cam-missing", At: "1400ms", DurationMs: 400, TargetUI: "non-existent"},
+					},
+				},
+			},
+		},
+	}
+
+	res, err := Compile(context.Background(), CompileInput{
+		Project: proj,
+		Takes:   map[string]*take.Bundle{"web-take": b},
+	})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	cam := res.Timeline.Clips[0].Segment.CameraTrack[0]
+	if cam.FocusSource != "ui_bounds" || math.Abs(cam.FocusRect.X-0.62) > 1e-3 || math.Abs(cam.FocusRect.W-0.24) > 1e-3 {
+		t.Fatalf("target_ui focus mismatch: %+v", cam)
+	}
+	foundMissing := false
+	for _, d := range res.Diagnostics {
+		if d.Code == "MISSING_UI_BOUND" {
+			foundMissing = true
+		}
+	}
+	if !foundMissing {
+		t.Fatalf("expected MISSING_UI_BOUND diagnostic, got %+v", res.Diagnostics)
+	}
+}

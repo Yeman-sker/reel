@@ -599,8 +599,19 @@ func solveFocus(cue authoring.CameraCue, b *take.Bundle, sourceTimeMs int64, dia
 		})
 	}
 
-	// 2. ui_bounds (marker ui_bounds first, then nearest event ui_bounds within ±750ms)
+	// 2. ui_bounds (explicit target_ui in ui_bounds.json -> marker ui_bounds -> nearest event ui_bounds within ±750ms)
 	if b != nil {
+		if cue.TargetUI != "" {
+			if el, ok := b.FindUIBound(cue.TargetUI); ok && el.Bounds.Valid() {
+				return el.Bounds.Clamp(), renderir.FocusUIBounds
+			}
+			*diags = append(*diags, renderir.Diagnostic{
+				Severity: renderir.SeverityWarning,
+				Code:     "MISSING_UI_BOUND",
+				NodeID:   cueID,
+				Message:  fmt.Sprintf("target_ui %q not found in take %q telemetry/ui_bounds.json", cue.TargetUI, b.Manifest.ID),
+			})
+		}
 		if cue.MarkerID != "" {
 			if mk, ok := b.FindMarker(cue.MarkerID); ok && mk.UIBounds != nil && mk.UIBounds.Valid() {
 				return mk.UIBounds.Clamp(), renderir.FocusUIBounds

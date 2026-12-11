@@ -4,7 +4,7 @@ Deterministic product demo and showreel rendering engine built in Go on top of [
 
 Reel separates raw capture assets (**Take Bundles**) from declarative edit scripts (**`project.reel.json`**) and deterministic frame-quantized timelines (**Render IR**), enabling AI agents and developers to produce keynote-grade 1080p/60fps product videos, high-resolution stills, and sub-second semantic contact sheets.
 
-## Features (Milestone 1 – Milestone 5)
+## Features (Phase 1 Complete · Milestones 1–6)
 
 - **Immutable Take Bundles (`pkg/take`)**: Self-contained directory format (`manifest.json`, `media/`, `telemetry/events.jsonl`, `telemetry/markers.json`, `proxy/contact-sheet.jpg`) supporting static screenshots and MP4/MOV video streams with normalized `[0,1]×[0,1]` telemetry and optional `ui_bounds`.
 - **Standard JSON Authoring IR (`pkg/authoring`)**: Frame-rate-independent logical timing and relative anchors (`marker("share-drawer") + 200ms`, `prev.end - 300ms`, `beat(16)`), recursive composition (`title_card`, `segment`, `transition`, `sequence`), multi-track `audio_tracks` (`bgm` / `sfx` / `voiceover`, fade-in/out, loop), and stable-ID declarative `overrides`.
@@ -17,16 +17,17 @@ Reel separates raw capture assets (**Take Bundles**) from declarative edit scrip
   - Dual-mode `FrameSource` powered by native macOS **`AVAssetReader` + `AVAssetReaderTrackOutput` (`32BGRA`)** hardware decoding on Darwin (zero external process overhead for `ModeSequential`; near-forward fast stepping + `timeRange` seek + LRU cache for `ModeRandomAccess`; `ffmpeg` fallback on non-Darwin or unsupported codecs).
   - Kage fragment shaders (`mygo/ui/shader`) for procedural stage backgrounds and camera-projected SDF focus spotlights, paired with damped spring camera motion and native typography.
   - Apple Silicon VideoToolbox (`h264_videotoolbox`) 1080p/60fps MP4 export, high-res PNG stills, and annotated semantic `preview-sheet` generation.
-- **Native macOS Capture & Telemetry (`internal/capture`)**:
-  - Window/app discovery (`reel windows --json`) returning PID, BundleID, title, and window geometry via CoreGraphics + AppKit.
-  - Application Composite Capture (union bounding rect of main window + attached popovers) and Region Capture with structured `SCREEN_RECORDING_PERMISSION_DENIED` diagnostics when permission is missing.
+- **Native macOS & Headless Web/CDP Capture (`internal/capture`)**:
+  - Window/app discovery (`reel windows --json`) returning PID, BundleID, title, and window geometry via CoreGraphics + AppKit (including background/off-space windows).
+  - Zero-disturbance macOS background window capture via `ScreenCaptureKit` (`desktopIndependentWindow` + `AVAssetWriter`) and Region Capture, with structured `SCREEN_RECORDING_PERMISSION_DENIED` diagnostics.
+  - **Headless Web/CDP Capture (`--url` / `--cdp-ws` / `--viewport` / `--selectors`)**: Launches headless Chrome/Chromium in the background, captures 2x Retina frames into `media/video.mov`, and extracts normalized `[0,1]×[0,1]` DOM element bounds into `telemetry/ui_bounds.json` for element-locked `target_ui` spotlight focus.
   - Normalized `[0,1]×[0,1]` pointer/click telemetry recording (`telemetry/events.jsonl`), live semantic `Mark(label, meta)` tagging (`telemetry/markers.json`), and automatic immutable `Take Bundle` finalization.
 - **Pure-Go 48kHz Multi-Track Audio Mixer (`internal/audio`)**:
   - Stereo 48kHz float32 mixing for `bgm`, `sfx`, and `voiceover` tracks with per-track gain, fade-in/fade-out, looping, automatic smooth BGM ducking under voiceover, and `tanh` soft limiting, muxed as 48kHz stereo AAC into the final MP4.
 - **Thin stdio JSON-RPC 2.0 MCP Server (`cmd/reel-mcp`)**:
   - 100% shares `internal/engine` with zero duplicated business logic; exposes 11 symmetric tools including live `reel_record_start` / `reel_record_mark` / `reel_record_stop`.
 - **Native MyGo Refinement Workbench (`cmd/reel-studio`, `internal/studio`, `/Applications/ReelStudio.app`)**:
-  - Thin macOS native dark-graphite workbench over `internal/compiler` + `internal/eval` with LRU-cached live viewport, `Space` / `←` / `→` transport controls, clickable semantic track strip (`TitleCard` / `Segment` / `Camera Cue` / `Callout`), **direct mouse drag & 4-corner handle resizing on the Focus Guide overlay**, welcome empty state with native macOS file dialog when launched without `--project`, one-click `Theme Pack` & `Aspect` switching, declarative `overrides[nodeID]` inspector (atomically persisted to `project.reel.json` and recompiled live), and non-blocking `Export Still` / `Preview Sheet` / `Export MP4`.
+  - Thin macOS native dark-graphite workbench over `internal/compiler` + `internal/eval` with LRU-cached live viewport, `Space` / `←` / `→` / `M` transport controls, **native macOS `AVAudioEngine` live 48kHz audio preview & Mute toggle**, clickable semantic track strip (`TitleCard` / `Segment` / `Camera Cue` / `Callout`), **direct mouse drag & 4-corner handle resizing on the Focus Guide overlay**, welcome empty state with native macOS file dialog when launched without `--project`, one-click `Theme Pack` & `Aspect` switching, declarative `overrides[nodeID]` inspector (atomically persisted to `project.reel.json` and recompiled live), and non-blocking `Export Still` / `Preview Sheet` / `Export MP4`.
   - Packagable as `/Applications/ReelStudio.app` with custom graphite + glacier-blue viewfinder `ReelStudio.icns` via `./scripts/package-studio.sh`.
 - **Telemetry-Driven Visuals, Cinematic Motion & Multi-Product Showreel (Milestone 4)**:
   - **Telemetry → Visuals**: Critically-damped spring-smoothed vector macOS cursor (with click-press bounce and idle fade-out), dual-ring accent click ripples, and frosted bottom-right keystroke HUD pills (`⌘E`, `Space`, etc.) that never collide with bottom-left Callouts.
@@ -54,9 +55,10 @@ open /Applications/ReelStudio.app
 # 1. Discover capturable macOS windows
 ./reel windows --json
 
-# 2. Record a macOS app or region directly into a Take Bundle
+# 2. Record a macOS app, screen region, or headless Web URL directly into a Take Bundle
 ./reel record --app Halcyon --duration 8s --out takes/live-demo --json
 ./reel record --region 0,0,1440,900 --duration 5s --out takes/region-demo --json
+./reel record --url https://example.com --viewport 1440x900 --duration 5s --out takes/web-demo --json
 
 # 3. Ingest an existing screenshot or MP4/MOV video into a Take Bundle
 ./reel ingest --in shot.png --out takes/today --id today \

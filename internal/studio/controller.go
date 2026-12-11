@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"reel/internal/audio"
 	"reel/internal/compiler"
 	"reel/internal/eval"
 	"reel/internal/mediadecode"
@@ -52,6 +53,7 @@ type Controller struct {
 
 	CurrentFrame     int
 	Playing          bool
+	Muted            bool
 	ShowFocusOverlay bool
 	ShowDiagnostics  bool
 	SelectedNodeID   string
@@ -67,8 +69,9 @@ type Controller struct {
 	ExportProgress float64
 	ExportStatus   string
 
-	evaluator *eval.Evaluator
-	cacheMax  int
+	evaluator   *eval.Evaluator
+	audioPlayer AudioPreviewer
+	cacheMax    int
 	cacheList *list.List
 	cacheMap  map[frameKey]*list.Element
 }
@@ -92,6 +95,7 @@ func NewController(projectPath string) (*Controller, error) {
 		Project:          proj,
 		ShowFocusOverlay: true,
 		evaluator:        ev,
+		audioPlayer:      newPlatformAudioPreview(),
 		cacheMax:         48,
 		cacheList:        list.New(),
 		cacheMap:         make(map[frameKey]*list.Element, 48),
@@ -117,6 +121,10 @@ func NewController(projectPath string) (*Controller, error) {
 func (c *Controller) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.audioPlayer != nil {
+		_ = c.audioPlayer.Close()
+		c.audioPlayer = nil
+	}
 	if c.evaluator != nil {
 		return c.evaluator.Close()
 	}
@@ -146,7 +154,67 @@ func (c *Controller) recompileLocked() error {
 	} else {
 		c.CurrentFrame = 0
 	}
+	if c.audioPlayer != nil {
+		go c.refreshAudioMixAsync(c.Revision, c.Timeline)
+	}
 	return nil
+}
+
+func (c *Controller) refreshAudioMixAsync(rev uint64, tl *renderir.Timeline) {
+	if tl == nil || len(tl.AudioMix) == 0 || tl.DurationMs <= 0 {
+		c.mu.Lock()
+		if c.Revision == rev && c.audioPlayer != nil {
+			c.audioPlayer.LoadPCM(nil)
+		}
+		c.mu.Unlock()
+		return
+	}
+	pack, ok := theme.Get(tl.ThemeID)
+	if !ok {
+		pack = theme.MustGet(theme.DefaultID)
+	}
+	var tracks []audio.Track
+	for _, ac := range tl.AudioMix {
+		if ac.Path == "" {
+			continue
+		}
+		if _, err := os.Stat(ac.Path); err != nil {
+			continue
+		}
+		pcm, err := audio.DecodeFileToPCM48k(context.Background(), ac.Path)
+		if err != nil {
+			continue
+		}
+		tracks = append(tracks, audio.Track{
+			ID:             ac.ID,
+			Role:           audio.Role(ac.Role),
+			Samples:        pcm,
+			StartSample:    audio.MsToSamples(tl.FPS.FrameToMs(ac.StartFrame)),
+			EndSample:      audio.MsToSamples(tl.FPS.FrameToMs(ac.EndFrame)),
+			GainDB:         ac.GainDB,
+			FadeInSamples:  audio.MsToSamples(ac.FadeInMs),
+			FadeOutSamples: audio.MsToSamples(ac.FadeOutMs),
+			Loop:           ac.Loop,
+		})
+	}
+	var mixed []float32
+	if len(tracks) > 0 {
+		cfg := audio.DefaultMixConfig(audio.MsToSamples(tl.DurationMs))
+		cfg.MasterGainDB = pack.Audio.MasterGainDB
+		cfg.DuckDB = pack.Audio.MusicDuckDB
+		mixed = audio.Mix(tracks, cfg)
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Revision != rev || c.audioPlayer == nil {
+		return
+	}
+	c.audioPlayer.LoadPCM(mixed)
+	c.audioPlayer.SetMuted(c.Muted)
+	if c.Playing && len(mixed) > 0 {
+		c.audioPlayer.PlayFrom(audio.MsToSamples(tl.FPS.FrameToMs(c.CurrentFrame)))
+	}
 }
 
 func (c *Controller) saveAtomicLocked() error {
@@ -194,6 +262,9 @@ func (c *Controller) Seek(frame int) int {
 		frame = c.Timeline.TotalFrames - 1
 	}
 	c.CurrentFrame = frame
+	if c.Playing && c.audioPlayer != nil && c.Timeline != nil {
+		c.audioPlayer.PlayFrom(audio.MsToSamples(c.Timeline.FPS.FrameToMs(frame)))
+	}
 	return frame
 }
 
@@ -208,7 +279,25 @@ func (c *Controller) TogglePlay() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Playing = !c.Playing
+	if c.audioPlayer != nil && c.Timeline != nil {
+		if c.Playing {
+			c.audioPlayer.SetMuted(c.Muted)
+			c.audioPlayer.PlayFrom(audio.MsToSamples(c.Timeline.FPS.FrameToMs(c.CurrentFrame)))
+		} else {
+			c.audioPlayer.Pause()
+		}
+	}
 	return c.Playing
+}
+
+func (c *Controller) ToggleMute() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Muted = !c.Muted
+	if c.audioPlayer != nil {
+		c.audioPlayer.SetMuted(c.Muted)
+	}
+	return c.Muted
 }
 
 func (c *Controller) AdvancePlaybackFrame() bool {
@@ -220,6 +309,9 @@ func (c *Controller) AdvancePlaybackFrame() bool {
 	c.CurrentFrame++
 	if c.CurrentFrame >= c.Timeline.TotalFrames {
 		c.CurrentFrame = 0
+		if c.audioPlayer != nil {
+			c.audioPlayer.PlayFrom(0)
+		}
 	}
 	return true
 }

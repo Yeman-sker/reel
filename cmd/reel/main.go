@@ -297,6 +297,10 @@ func cmdRecord(ctx context.Context, args []string) error {
 	pid := fs.Int("pid", 0, "target process ID")
 	windowID := fs.Uint("window-id", 0, "target macOS window ID (desktopIndependentWindow)")
 	regionStr := fs.String("region", "", "explicit capture region x,y,w,h")
+	urlFlag := fs.String("url", "", "target Web URL for headless Chrome/CDP capture")
+	cdpWS := fs.String("cdp-ws", "", "existing Chrome DevTools Protocol WebSocket URL")
+	viewportStr := fs.String("viewport", "1440x900", "Web capture viewport WxH (e.g. 1440x900)")
+	selectorsStr := fs.String("selectors", "", "comma-separated CSS selectors to include in ui_bounds.json")
 	durationStr := fs.String("duration", "5s", "recording duration (e.g. 5s, 10s)")
 	outDir := fs.String("out", "", "output Take Bundle directory")
 	id := fs.String("id", "", "optional take id")
@@ -322,6 +326,23 @@ func cmdRecord(ctx context.Context, args []string) error {
 		AppName:  *appName,
 		BundleID: *bundleID,
 		PID:      *pid,
+		URL:      *urlFlag,
+		CDPWS:    *cdpWS,
+	}
+	if *urlFlag != "" || *cdpWS != "" {
+		vw, vh, err := capture.ParseViewport(*viewportStr)
+		if err != nil {
+			return err
+		}
+		target.ViewportW = vw
+		target.ViewportH = vh
+		if strings.TrimSpace(*selectorsStr) != "" {
+			for _, s := range strings.Split(*selectorsStr, ",") {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					target.Selectors = append(target.Selectors, trimmed)
+				}
+			}
+		}
 	}
 	if *regionStr != "" {
 		reg, err := capture.ParseRegion(*regionStr)

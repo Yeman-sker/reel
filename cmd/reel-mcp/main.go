@@ -254,27 +254,44 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 
 	case "reel_record_start":
 		var a struct {
-			OutDir   string            `json:"out_dir"`
-			TakeID   string            `json:"take_id"`
-			WindowID uint32            `json:"window_id"`
-			AppName  string            `json:"app_name"`
-			BundleID string            `json:"bundle_id"`
-			PID      int               `json:"pid"`
-			Region   *capture.Region   `json:"region"`
-			Product  *take.ProductMeta `json:"product"`
+			OutDir    string            `json:"out_dir"`
+			TakeID    string            `json:"take_id"`
+			WindowID  uint32            `json:"window_id"`
+			AppName   string            `json:"app_name"`
+			BundleID  string            `json:"bundle_id"`
+			PID       int               `json:"pid"`
+			Region    *capture.Region   `json:"region"`
+			URL       string            `json:"url"`
+			CDPWS     string            `json:"cdp_ws"`
+			Viewport  string            `json:"viewport"`
+			Selectors []string          `json:"selectors"`
+			Product   *take.ProductMeta `json:"product"`
 		}
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return nil, err
+		}
+		var vw, vh int
+		if a.Viewport != "" {
+			var err error
+			vw, vh, err = capture.ParseViewport(a.Viewport)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return s.sessions.Start(ctx, capture.RecordConfig{
 			OutDir: a.OutDir,
 			TakeID: a.TakeID,
 			Target: capture.RecordTarget{
-				WindowID: a.WindowID,
-				AppName:  a.AppName,
-				BundleID: a.BundleID,
-				PID:      a.PID,
-				Region:   a.Region,
+				WindowID:  a.WindowID,
+				AppName:   a.AppName,
+				BundleID:  a.BundleID,
+				PID:       a.PID,
+				Region:    a.Region,
+				URL:       a.URL,
+				CDPWS:     a.CDPWS,
+				ViewportW: vw,
+				ViewportH: vh,
+				Selectors: a.Selectors,
 			},
 			Product: a.Product,
 		})
@@ -351,12 +368,15 @@ func toolCatalog() []toolDef {
 			"codec":        str("Optional codec (default h264_videotoolbox)"),
 			"bitrate":      str("Optional video bitrate (default 14M)"),
 		}, "project_path", "out_path")},
-		{Name: "reel_record_start", Description: "Start a zero-disturbance ScreenCaptureKit capture session (background window or region) with normalized pointer telemetry.", InputSchema: obj(map[string]any{
+		{Name: "reel_record_start", Description: "Start a zero-disturbance ScreenCaptureKit (background window/region) or headless Web/CDP capture session with telemetry & ui_bounds.", InputSchema: obj(map[string]any{
 			"out_dir":   str("Destination Take Bundle directory"),
 			"take_id":   str("Optional take id"),
 			"window_id": map[string]any{"type": "integer", "description": "Optional target macOS window_id"},
 			"app_name":  str("Target macOS app name"),
 			"bundle_id": str("Target macOS bundle identifier"),
+			"url":       str("Optional target Web URL for headless Chrome/CDP capture"),
+			"cdp_ws":    str("Optional existing Chrome DevTools WebSocket URL"),
+			"viewport":  str("Optional Web viewport WxH (default 1440x900)"),
 		}, "out_dir")},
 		{Name: "reel_record_mark", Description: "Insert a live semantic marker during an active recording session.", InputSchema: obj(map[string]any{
 			"session_id": str("Active recording session id"),

@@ -74,6 +74,7 @@ type CameraCue struct {
 	DurationMs int64                `json:"duration_ms"`
 	HoldMs     int64                `json:"hold_ms,omitempty"`
 	FocusRect  *take.NormalizedRect `json:"focus_rect,omitempty"`
+	TargetUI   string               `json:"target_ui,omitempty"`
 	MarkerID   string               `json:"marker_id,omitempty"`
 	Zoom       float64              `json:"zoom,omitempty"`
 	Spotlight  float64              `json:"spotlight,omitempty"`

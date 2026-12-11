@@ -125,22 +125,33 @@ type Marker struct {
 	Note     string          `json:"note,omitempty"`
 }
 
+type UIElement struct {
+	ID       string         `json:"id"`
+	Role     string         `json:"role,omitempty"`
+	Tag      string         `json:"tag,omitempty"`
+	Text     string         `json:"text,omitempty"`
+	Selector string         `json:"selector,omitempty"`
+	Bounds   NormalizedRect `json:"bounds"`
+}
+
 type Bundle struct {
-	Dir      string   `json:"dir"`
-	Manifest Manifest `json:"manifest"`
-	Events   []Event  `json:"events,omitempty"`
-	Markers  []Marker `json:"markers,omitempty"`
+	Dir      string      `json:"dir"`
+	Manifest Manifest    `json:"manifest"`
+	Events   []Event     `json:"events,omitempty"`
+	Markers  []Marker    `json:"markers,omitempty"`
+	UIBounds []UIElement `json:"ui_bounds,omitempty"`
 }
 
 type Summary struct {
-	Dir          string       `json:"dir"`
-	ID           string       `json:"id"`
-	Source       SourceSpec   `json:"source"`
-	Product      *ProductMeta `json:"product,omitempty"`
-	EventCount   int          `json:"event_count"`
-	MarkerCount  int          `json:"marker_count"`
-	Markers      []Marker     `json:"markers,omitempty"`
-	ContactSheet string       `json:"contact_sheet,omitempty"`
+	Dir           string       `json:"dir"`
+	ID            string       `json:"id"`
+	Source        SourceSpec   `json:"source"`
+	Product       *ProductMeta `json:"product,omitempty"`
+	EventCount    int          `json:"event_count"`
+	MarkerCount   int          `json:"marker_count"`
+	UIBoundsCount int          `json:"ui_bounds_count"`
+	Markers       []Marker     `json:"markers,omitempty"`
+	ContactSheet  string       `json:"contact_sheet,omitempty"`
 }
 
 func (b *Bundle) MediaPath() string {
@@ -169,16 +180,31 @@ func (b *Bundle) FindMarker(id string) (Marker, bool) {
 	return Marker{}, false
 }
 
+func (b *Bundle) FindUIBound(id string) (UIElement, bool) {
+	for _, el := range b.UIBounds {
+		if el.ID == id {
+			return el, true
+		}
+	}
+	for _, el := range b.UIBounds {
+		if strings.EqualFold(el.ID, id) || strings.EqualFold(el.Text, id) {
+			return el, true
+		}
+	}
+	return UIElement{}, false
+}
+
 func (b *Bundle) Summary() Summary {
 	return Summary{
-		Dir:          b.Dir,
-		ID:           b.Manifest.ID,
-		Source:       b.Manifest.Source,
-		Product:      b.Manifest.Product,
-		EventCount:   len(b.Events),
-		MarkerCount:  len(b.Markers),
-		Markers:      b.Markers,
-		ContactSheet: b.ContactSheetPath(),
+		Dir:           b.Dir,
+		ID:            b.Manifest.ID,
+		Source:        b.Manifest.Source,
+		Product:       b.Manifest.Product,
+		EventCount:    len(b.Events),
+		MarkerCount:   len(b.Markers),
+		UIBoundsCount: len(b.UIBounds),
+		Markers:       b.Markers,
+		ContactSheet:  b.ContactSheetPath(),
 	}
 }
 
@@ -298,6 +324,17 @@ func Load(dir string) (*Bundle, error) {
 		return nil, fmt.Errorf("take: read markers.json: %w", err)
 	}
 
+	uiBoundsPath := filepath.Join(absDir, "telemetry", "ui_bounds.json")
+	if rawUI, err := os.ReadFile(uiBoundsPath); err == nil {
+		var elems []UIElement
+		if err := json.Unmarshal(rawUI, &elems); err != nil {
+			return nil, fmt.Errorf("take: decode ui_bounds.json: %w", err)
+		}
+		b.UIBounds = elems
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("take: read ui_bounds.json: %w", err)
+	}
+
 	return b, nil
 }
 
@@ -364,6 +401,17 @@ func Write(dir string, b *Bundle) error {
 	markerBytes = append(markerBytes, '\n')
 	if err := os.WriteFile(filepath.Join(absDir, "telemetry", "markers.json"), markerBytes, 0o644); err != nil {
 		return fmt.Errorf("take: write markers.json: %w", err)
+	}
+
+	if len(b.UIBounds) > 0 {
+		uiBytes, err := json.MarshalIndent(b.UIBounds, "", "  ")
+		if err != nil {
+			return fmt.Errorf("take: encode ui_bounds: %w", err)
+		}
+		uiBytes = append(uiBytes, '\n')
+		if err := os.WriteFile(filepath.Join(absDir, "telemetry", "ui_bounds.json"), uiBytes, 0o644); err != nil {
+			return fmt.Errorf("take: write ui_bounds.json: %w", err)
+		}
 	}
 
 	b.Dir = absDir

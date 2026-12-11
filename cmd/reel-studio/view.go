@@ -42,9 +42,12 @@ func (a *studioApp) view(c *ui.Context) {
 		return
 	}
 
-	// Keyboard transport shortcuts: Space (play/pause), Left/Right (±1 frame, Shift ±10)
+	// Keyboard transport shortcuts: Space (play/pause), M (mute), Left/Right (±1 frame, Shift ±10)
 	if c.Root().Shortcut(0, ui.KeySpace) {
 		a.ctrl.TogglePlay()
+	}
+	if c.Root().Shortcut(0, ui.KeyM) {
+		a.ctrl.ToggleMute()
 	}
 	if c.Root().Shortcut(0, ui.KeyLeft) {
 		a.ctrl.Step(-1)
@@ -312,6 +315,15 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 				slider := ui.Slider(c.Key("scrub"), &a.scrubValue, 0, float64(max(totalFrames-1, 1))).Grow(1)
 				if slider.Changed() {
 					a.ctrl.Seek(int(math.Round(a.scrubValue)))
+				}
+
+				// Mute toggle (shortcut M)
+				muteLabel := "Audio On"
+				if a.ctrl.Muted {
+					muteLabel = "Muted"
+				}
+				if a.pillButton(c.Key("tr-mute"), muteLabel, !a.ctrl.Muted).Clicked() {
+					a.ctrl.ToggleMute()
 				}
 
 				// Focus guide toggle

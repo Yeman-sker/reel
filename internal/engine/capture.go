@@ -55,6 +55,9 @@ func ListWindowsWith(ctx context.Context, cap capture.Capturer) (*WindowsRespons
 
 // Record runs a bounded-duration capture session and returns the finalized Take Bundle.
 func Record(ctx context.Context, cfg capture.RecordConfig) (*RecordStopResponse, error) {
+	if cfg.Target.URL != "" || cfg.Target.CDPWS != "" {
+		return RecordWith(ctx, capture.NewWebCapturer(), cfg)
+	}
 	return RecordWith(ctx, capture.NewDefaultCapturer(), cfg)
 }
 
@@ -106,7 +109,11 @@ func NewSessionManager(cap capture.Capturer) *SessionManager {
 }
 
 func (m *SessionManager) Start(ctx context.Context, cfg capture.RecordConfig) (*RecordStartResponse, error) {
-	sess, err := m.cap.Start(ctx, cfg)
+	capImpl := m.cap
+	if cfg.Target.URL != "" || cfg.Target.CDPWS != "" {
+		capImpl = capture.NewWebCapturer()
+	}
+	sess, err := capImpl.Start(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
