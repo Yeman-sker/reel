@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reel · 四大方向成片 Demo 对比画廊</title>
+<style>
+  :root {
+    --iris-1: #F3EFFA;
+    --iris-2: #CFC2EA;
+    --iris-3: #8E72C8;
+    --iris-4: #6B4FA8;
+    --iris-5: #554B6E;
+
+    --ink-1: #1E1B26;
+    --ink-2: #625C72;
+    --ink-3: #928CA2;
+    --hairline: rgba(38, 33, 51, 0.08);
+    --card-bg: rgba(255, 255, 255, 0.92);
+
+    --r-island: 20px;
+    --r-viewport: 16px;
+    --r-card: 12px;
+    --r-ctrl: 9px;
+
+    --font-ui: "PingFang SC", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", sans-serif;
+    --font-display: "SF Pro Display", "PingFang SC", -apple-system, sans-serif;
+    --font-mono: "SF Mono", Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: var(--font-ui);
+    color: var(--ink-1);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(60% 420px at 10% 0%, #EAE4F7 0%, transparent 70%),
+      radial-gradient(50% 420px at 92% 0%, #F3EFFA 0%, transparent 70%),
+      #F5F4F9;
+    min-height: 100vh;
+  }
+
+  header {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(246, 245, 250, 0.96);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .header-inner {
+    max-width: 1200px; margin: 0 auto; padding: 12px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 9px;
+    font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--ink-1);
+  }
+  .brand-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--iris-3); box-shadow: 0 0 0 3px var(--iris-1);
+  }
+  nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  nav a {
+    text-decoration: none; font-size: 12.5px; font-weight: 500;
+    color: var(--ink-2); padding: 6px 12px; border-radius: var(--r-ctrl);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  nav a:hover { background: var(--iris-1); color: var(--iris-4); }
+
+  main {
+    max-width: 1200px; margin: 0 auto;
+    padding: 36px 24px 96px;
+    display: flex; flex-direction: column; gap: 40px;
+  }
+
+  .hero-kicker {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    letter-spacing: 1px; text-transform: uppercase; color: var(--iris-3);
+    margin-bottom: 6px;
+  }
+  .hero-title {
+    font-family: var(--font-display); font-size: 26px; font-weight: 600;
+    color: var(--ink-1); margin-bottom: 8px;
+  }
+  .hero-desc {
+    font-size: 13.5px; color: var(--ink-2); line-height: 1.65; max-width: 820px;
+  }
+
+  /* Summary Matrix Table */
+  .matrix-card {
+    background: var(--card-bg);
+    border: 1px solid #fff;
+    border-radius: var(--r-island);
+    padding: 20px 22px;
+    box-shadow: 0 12px 30px rgba(38, 33, 51, 0.055);
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; font-size: 11.5px; font-weight: 600; color: var(--ink-3);
+    padding: 8px 10px 10px; border-bottom: 1px solid var(--hairline);
+    white-space: nowrap;
+  }
+  td {
+    padding: 11px 10px; border-bottom: 1px solid rgba(38, 33, 51, 0.045);
+    vertical-align: middle; color: var(--ink-1);
+  }
+  tr:last-child td { border-bottom: none; }
+  .mono { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: var(--r-ctrl);
+    font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+    background: var(--iris-1); color: var(--iris-4);
+  }
+
+  /* Demo Showcase Cards */
+  .demo-card {
+    scroll-margin-top: 74px;
+    background: var(--card-bg);
+    border: 1px solid #fff;
+    border-radius: var(--r-island);
+    padding: 22px 24px 24px;
+    box-shadow: 0 14px 36px rgba(38, 33, 51, 0.06), 0 1px 3px rgba(38, 33, 51, 0.04);
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .demo-top {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap;
+  }
+  .demo-num {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    color: var(--iris-3); letter-spacing: 0.8px; margin-bottom: 4px;
+  }
+  .demo-title {
+    font-family: var(--font-display); font-size: 20px; font-weight: 600; color: var(--ink-1);
+    margin-bottom: 6px;
+  }
+  .demo-sub { font-size: 13px; color: var(--ink-2); line-height: 1.55; max-width: 720px; }
+
+  /* Mode Switcher (Concentric 12px -> 9px) */
+  .seg-wrap {
+    display: inline-flex; padding: 3px; border-radius: var(--r-card);
+    background: rgba(38, 33, 51, 0.055); gap: 3px; flex-shrink: 0;
+  }
+  .seg-btn {
+    border: none; background: transparent; cursor: pointer;
+    font-family: var(--font-ui); font-size: 12.5px; font-weight: 500;
+    color: var(--ink-2); padding: 6px 13px; border-radius: var(--r-ctrl);
+    transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .seg-btn.active {
+    background: #fff; color: var(--ink-1); font-weight: 600;
+    box-shadow: 0 2px 6px rgba(38, 33, 51, 0.08);
+  }
+
+  /* Media Stage */
+  .media-stage {
+    border-radius: var(--r-viewport);
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    background: #EFEFF5;
+  }
+  .media-stage.dark { background: #141720; }
+  .media-stage.vertical {
+    display: flex; justify-content: center; padding: 18px;
+    background: #EDECF3;
+  }
+  .media-stage.vertical video,
+  .media-stage.vertical img.still-v {
+    max-height: 640px; width: auto; max-width: 100%;
+    border-radius: var(--r-card);
+    box-shadow: 0 14px 36px rgba(30, 26, 44, 0.14);
+  }
+  .media-stage video,
+  .media-stage img {
+    width: 100%; display: block;
+  }
+  .media-stage img { cursor: zoom-in; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+
+  /* Spec Footer Strip */
+  .spec-row {
+    display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
+    padding-top: 12px; border-top: 1px solid rgba(38, 33, 51, 0.055);
+    font-size: 12px; color: var(--ink-2);
+  }
+  .spec-item strong { color: var(--ink-1); font-weight: 600; margin-right: 5px; }
+  .spec-item code {
+    font-family: var(--font-mono); font-size: 11.5px;
+    background: var(--iris-1); color: var(--iris-4);
+    padding: 2px 7px; border-radius: 6px;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(24, 21, 32, 0.90);
+    display: none; align-items: center; justify-content: center;
+    padding: 24px; cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img {
+    max-width: 96vw; max-height: 92vh;
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand"><span class="brand-dot"></span>Reel · 四大方向成片 Demo 对比画廊</div>
+    <nav>
+      <a href="#matrix">参数总览</a>
+      <a href="#demo-01">01 温润出版物</a>
+      <a href="#demo-02">02 暗调发布会</a>
+      <a href="#demo-03">03 9:16 竖屏快剪</a>
+      <a href="#demo-04">04 三产品 Showreel</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="hero-kicker">REEL ENGINE · 4 DIRECTIONS BENCHMARK</div>
+    <h1 class="hero-title">4 种截然不同风格的 60fps 真机成片对比</h1>
+    <p class="hero-desc">全部由本地 <code>/Users/yem/.local/bin/reel</code> 引擎基于真实产品素材（Halcyon 后台实录、Reel Studio 莫兰迪哑光灰紫实机界面、Web Headless CDP DOM 录屏）通过 VideoToolbox H.264 60fps + 48kHz AAC 硬件编码直出。每张卡片均可一键切换播放成片、审片网格（<code>preview-sheet</code>）或高清封面（<code>still</code>）。</p>
+  </section>
+
+  <!-- Summary Matrix -->
+  <section id="matrix" class="matrix-card">
+    <table>
+      <thead>
+        <tr>
+          <th>方向</th>
+          <th>主题 / 画幅</th>
+          <th>分辨率 @ 帧率</th>
+          <th>时长</th>
+          <th>体积</th>
+          <th>音视频轨</th>
+          <th>核心特性验证</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>01 · 温润出版物风</strong></td>
+          <td><span class="pill">kyoto-paper</span> <span class="pill">16:9</span></td>
+          <td class="mono">1920×1080 @ 60fps</td>
+          <td class="mono">5.10s</td>
+          <td class="mono">5.86 MB</td>
+          <td class="mono">H.264 + AAC 48kHz 2ch</td>
+          <td>ScreenCaptureKit 后台实录 · crossfade · 弹簧聚光灯 · 光标/波纹/⌘E HUD</td>
+        </tr>
+        <tr>
+          <td><strong>02 · 暗调科技发布会风</strong></td>
+          <td><span class="pill">studio-dark</span> <span class="pill">16:9</span></td>
+          <td class="mono">1920×1080 @ 60fps</td>
+          <td class="mono">6.12s</td>
+          <td class="mono">8.94 MB</td>
+          <td class="mono">H.264 + AAC 48kHz 2ch</td>
+          <td>zoom_cut · 2.0× → 1.0× SpeedRamp · 高对比检查器/时间轴聚光 · VO 自动 Ducking</td>
+        </tr>
+        <tr>
+          <td><strong>03 · 手机竖屏快剪风</strong></td>
+          <td><span class="pill">kyoto-paper</span> <span class="pill">9:16</span></td>
+          <td class="mono">1080×1920 @ 60fps</td>
+          <td class="mono">4.20s</td>
+          <td class="mono">4.44 MB</td>
+          <td class="mono">H.264 + AAC 48kHz 2ch</td>
+          <td>同源 Take 零重录切 9:16 · slide_push · 竖屏自动构图与安全区字幕</td>
+        </tr>
+        <tr>
+          <td><strong>04 · 三产品节拍 Showreel</strong></td>
+          <td><span class="pill">kyoto-paper</span> <span class="pill">16:9</span></td>
+          <td class="mono">1920×1080 @ 60fps</td>
+          <td class="mono">6.00s</td>
+          <td class="mono">8.01 MB</td>
+          <td class="mono">H.264 + AAC 48kHz 2ch</td>
+          <td>SequenceRef 嵌套 · 120 BPM BeatGrid 吸附 · 三产品主色自动切换 · DOM target_ui 锁焦</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Demo 01 -->
+  <article id="demo-01" class="demo-card" data-demo="01">
+    <div class="demo-top">
+      <div>
+        <div class="demo-num">DIRECTION 01 · EDITORIAL PAPER</div>
+        <h2 class="demo-title">温润出版物风 · Halcyon</h2>
+        <p class="demo-sub">京都和纸磨砂舞台配轻柔 <code>crossfade</code> 过渡，从 Halcyon 原生后台实录画面平滑推进至右侧 Share Drawer，叠加弹簧阻尼矢量光标、冰蓝点击波纹与 <code>⌘E</code> 按键 HUD。</p>
+      </div>
+      <div class="seg-wrap" role="tablist">
+        <button class="seg-btn active" onclick="switchPane('01','video',this)">成片视频</button>
+        <button class="seg-btn" onclick="switchPane('01','sheet',this)">审片网格</button>
+        <button class="seg-btn" onclick="switchPane('01','still',this)">高清封面</button>
+      </div>
+    </div>
+    <div class="media-stage">
+      <div class="pane active" data-pane="01-video">
+        <video controls muted playsinline preload="metadata" poster="./demos/01-editorial-paper-still.png">
+          <source src="./demos/01-editorial-paper.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <div class="pane" data-pane="01-sheet">
+        <img src="./demos/01-editorial-paper-sheet.png" alt="01 Editorial Paper Preview Sheet" onclick="openLightbox(this.src)" />
+      </div>
+      <div class="pane" data-pane="01-still">
+        <img src="./demos/01-editorial-paper-still.png" alt="01 Editorial Paper Still" onclick="openLightbox(this.src)" />
+      </div>
+    </div>
+    <div class="spec-row">
+      <span class="spec-item"><strong>主题</strong><code>kyoto-paper</code></span>
+      <span class="spec-item"><strong>画幅</strong><code>16:9 · 1920×1080</code></span>
+      <span class="spec-item"><strong>转场</strong><code>crossfade (400ms)</code></span>
+      <span class="spec-item"><strong>时长</strong><code>5.10s (306f @ 60fps)</code></span>
+      <span class="spec-item"><strong>体积</strong><code>5.86 MB</code></span>
+      <span class="spec-item"><strong>音频</strong><code>48kHz AAC · BGM + VO</code></span>
+    </div>
+  </article>
+
+  <!-- Demo 02 -->
+  <article id="demo-02" class="demo-card" data-demo="02">
+    <div class="demo-top">
+      <div>
+        <div class="demo-num">DIRECTION 02 · KEYNOTE DARK</div>
+        <h2 class="demo-title">暗调科技发布会风 · Reel Studio</h2>
+        <p class="demo-sub">以最新版「晨曦珍珠 × 莫兰迪哑光灰紫」实机界面为主角，置入 <code>studio-dark</code> 深邃发布会舞台；结合 <code>zoom_cut</code> 推进、<code>2.0× → 1.0× SpeedRamp</code> 变速、高对比聚光灯聚焦检查器滑块与时间轴，以及 48kHz 人声自动 Ducking。</p>
+      </div>
+      <div class="seg-wrap" role="tablist">
+        <button class="seg-btn active" onclick="switchPane('02','video',this)">成片视频</button>
+        <button class="seg-btn" onclick="switchPane('02','sheet',this)">审片网格</button>
+        <button class="seg-btn" onclick="switchPane('02','still',this)">高清封面</button>
+      </div>
+    </div>
+    <div class="media-stage dark">
+      <div class="pane active" data-pane="02-video">
+        <video controls muted playsinline preload="metadata" poster="./demos/02-keynote-dark-still.png">
+          <source src="./demos/02-keynote-dark.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <div class="pane" data-pane="02-sheet">
+        <img src="./demos/02-keynote-dark-sheet.png" alt="02 Keynote Dark Preview Sheet" onclick="openLightbox(this.src)" />
+      </div>
+      <div class="pane" data-pane="02-still">
+        <img src="./demos/02-keynote-dark-still.png" alt="02 Keynote Dark Still" onclick="openLightbox(this.src)" />
+      </div>
+    </div>
+    <div class="spec-row">
+      <span class="spec-item"><strong>主题</strong><code>studio-dark</code></span>
+      <span class="spec-item"><strong>画幅</strong><code>16:9 · 1920×1080</code></span>
+      <span class="spec-item"><strong>转场</strong><code>zoom_cut (340ms)</code></span>
+      <span class="spec-item"><strong>变速</strong><code>SpeedRamp 2.0× → 1.0×</code></span>
+      <span class="spec-item"><strong>时长</strong><code>6.12s (367f @ 60fps)</code></span>
+      <span class="spec-item"><strong>体积</strong><code>8.94 MB</code></span>
+    </div>
+  </article>
+
+  <!-- Demo 03 -->
+  <article id="demo-03" class="demo-card" data-demo="03">
+    <div class="demo-top">
+      <div>
+        <div class="demo-num">DIRECTION 03 · SOCIAL VERTICAL 9:16</div>
+        <h2 class="demo-title">手机竖屏快剪风 · Halcyon 9:16</h2>
+        <p class="demo-sub">完全复用方向 1 的同一批 Halcyon Take Bundle，零重录仅切 <code>aspect: "9:16"</code> 与紧凑 <code>slide_push</code> 推入转场，验证 Camera Solver 在竖屏短视频场景下的自动居中构图、安全区字幕与焦点裁切。</p>
+      </div>
+      <div class="seg-wrap" role="tablist">
+        <button class="seg-btn active" onclick="switchPane('03','video',this)">成片视频</button>
+        <button class="seg-btn" onclick="switchPane('03','sheet',this)">审片网格</button>
+        <button class="seg-btn" onclick="switchPane('03','still',this)">高清封面</button>
+      </div>
+    </div>
+    <div class="media-stage vertical" id="stage-03">
+      <div class="pane active" data-pane="03-video">
+        <video controls muted playsinline preload="metadata" poster="./demos/03-social-vertical-still.png">
+          <source src="./demos/03-social-vertical.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <div class="pane" data-pane="03-sheet" style="width:100%;">
+        <img src="./demos/03-social-vertical-sheet.png" alt="03 Social Vertical Preview Sheet" onclick="openLightbox(this.src)" />
+      </div>
+      <div class="pane" data-pane="03-still">
+        <img class="still-v" src="./demos/03-social-vertical-still.png" alt="03 Social Vertical Still" onclick="openLightbox(this.src)" />
+      </div>
+    </div>
+    <div class="spec-row">
+      <span class="spec-item"><strong>主题</strong><code>kyoto-paper</code></span>
+      <span class="spec-item"><strong>画幅</strong><code>9:16 · 1080×1920</code></span>
+      <span class="spec-item"><strong>转场</strong><code>slide_push (300ms)</code></span>
+      <span class="spec-item"><strong>时长</strong><code>4.20s (252f @ 60fps)</code></span>
+      <span class="spec-item"><strong>体积</strong><code>4.44 MB</code></span>
+      <span class="spec-item"><strong>场景</strong><code>小红书 / 抖音 / Shorts</code></span>
+    </div>
+  </article>
+
+  <!-- Demo 04 -->
+  <article id="demo-04" class="demo-card" data-demo="04">
+    <div class="demo-top">
+      <div>
+        <div class="demo-num">DIRECTION 04 · 120 BPM MULTI-PRODUCT SHOWREEL</div>
+        <h2 class="demo-title">三产品节拍联排 Showreel · 120 BPM</h2>
+        <p class="demo-sub">通过 <code>SequenceRef</code> 嵌套联排 Halcyon（<code>#4A78D4</code>）、Reel Studio（<code>#8E72C8</code>）与 Web Headless CDP 页（<code>#0284C7</code> + <code>target_ui: "deploy-card"</code> DOM 元素锁焦），全程 <code>120 BPM BeatGrid</code> 整拍吸附切镜与自动产品强调色切换。</p>
+      </div>
+      <div class="seg-wrap" role="tablist">
+        <button class="seg-btn active" onclick="switchPane('04','video',this)">成片视频</button>
+        <button class="seg-btn" onclick="switchPane('04','sheet',this)">审片网格</button>
+        <button class="seg-btn" onclick="switchPane('04','still',this)">高清封面</button>
+      </div>
+    </div>
+    <div class="media-stage">
+      <div class="pane active" data-pane="04-video">
+        <video controls muted playsinline preload="metadata" poster="./demos/04-multi-showreel-still.png">
+          <source src="./demos/04-multi-showreel.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <div class="pane" data-pane="04-sheet">
+        <img src="./demos/04-multi-showreel-sheet.png" alt="04 Multi-Product Showreel Preview Sheet" onclick="openLightbox(this.src)" />
+      </div>
+      <div class="pane" data-pane="04-still">
+        <img src="./demos/04-multi-showreel-still.png" alt="04 Multi-Product Showreel Still" onclick="openLightbox(this.src)" />
+      </div>
+    </div>
+    <div class="spec-row">
+      <span class="spec-item"><strong>节拍</strong><code>120 BPM BeatGrid</code></span>
+      <span class="spec-item"><strong>组合</strong><code>SequenceRef × 2 + Web CDP</code></span>
+      <span class="spec-item"><strong>转场</strong><code>slide_push + zoom_cut</code></span>
+      <span class="spec-item"><strong>主色</strong><code>#4A78D4 → #8E72C8 → #0284C7</code></span>
+      <span class="spec-item"><strong>时长</strong><code>6.00s (360f @ 60fps)</code></span>
+      <span class="spec-item"><strong>体积</strong><code>8.01 MB</code></span>
+    </div>
+  </article>
+</main>
+
+<div class="lightbox" id="lightbox" onclick="closeLightbox()">
+  <img id="lightbox-img" src="" alt="Full preview" />
+</div>
+
+<script>
+  function switchPane(demoId, kind, btn) {
+    const card = document.querySelector('[data-demo="' + demoId + '"]');
+    card.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    card.querySelectorAll('.pane').forEach(p => {
+      const isTarget = p.getAttribute('data-pane') === (demoId + '-' + kind);
+      p.classList.toggle('active', isTarget);
+      if (!isTarget) {
+        const v = p.querySelector('video');
+        if (v && !v.paused) v.pause();
+      }
+    });
+  }
+  function openLightbox(src) {
+    document.getElementById('lightbox-img').src = src;
+    document.getElementById('lightbox').classList.add('open');
+  }
+  function closeLightbox() {
+    document.getElementById('lightbox').classList.remove('open');
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeLightbox();
+  });
+</script>
+</body>
+</html>

@@ -9,6 +9,8 @@ build/
 *.test
 
 # Media & render outputs (keep large videos/stills out of git)
+design/demos/
+design/shots/
 *.mp4
 *.mov
 *.mkv
