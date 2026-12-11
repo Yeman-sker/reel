@@ -20,39 +20,42 @@ func pearlTheme() *ui.Theme {
 	t.Border = colHairlineLight
 	t.Text = colInkPrimary
 	t.TextMuted = colInkSecondary
-	t.Accent = colChampagne
+	t.Accent = colIrisMid
 	t.Font = fontUI
 	t.FontSize = 13
 	return t
 }
 
 var (
-	colPearlBg        = ui.RGB(244, 244, 247)
-	colGlassSurface   = ui.RGBA(255, 255, 255, 0.76)
-	colGlassCard      = ui.RGBA(255, 255, 255, 0.82)
+	colPearlBg        = ui.RGB(245, 244, 249)
+	colGlassSurface   = ui.RGBA(255, 255, 255, 0.78)
+	colGlassCard      = ui.RGBA(255, 255, 255, 0.84)
 	colGlassSolid     = ui.RGB(255, 255, 255)
-	colGlassRecessed  = ui.RGBA(30, 36, 52, 0.055)
+	colGlassRecessed  = ui.RGBA(38, 33, 51, 0.052)
 	colGlassHover     = ui.RGBA(255, 255, 255, 0.94)
 	colGlassRim       = ui.RGBA(255, 255, 255, 0.92)
-	colHairlineLight  = ui.RGBA(28, 34, 48, 0.075)
-	colHairlineSoft   = ui.RGBA(28, 34, 48, 0.045)
-	colShadowAmbient  = ui.RGBA(26, 32, 48, 0.08)
-	colShadowContact  = ui.RGBA(26, 32, 48, 0.045)
-	colShadowViewport = ui.RGBA(26, 32, 48, 0.14)
+	colHairlineLight  = ui.RGBA(38, 33, 51, 0.075)
+	colHairlineSoft   = ui.RGBA(38, 33, 51, 0.048)
+	colShadowAmbient  = ui.RGBA(34, 28, 52, 0.08)
+	colShadowContact  = ui.RGBA(34, 28, 52, 0.045)
+	colShadowViewport = ui.RGBA(34, 28, 52, 0.14)
 
-	colInkPrimary   = ui.RGB(28, 31, 38)
-	colInkSecondary = ui.RGB(94, 102, 118)
-	colInkMuted     = ui.RGB(142, 148, 162)
+	colInkPrimary   = ui.RGB(30, 28, 40)
+	colInkSecondary = ui.RGB(94, 92, 112)
+	colInkMuted     = ui.RGB(142, 140, 158)
 
-	colCharcoal     = ui.RGB(42, 44, 49)
-	colCharcoalTop  = ui.RGBA(255, 255, 255, 0.20)
-	colChampagne    = ui.RGB(214, 178, 114)
-	colChampagneHi  = ui.RGB(234, 206, 154)
-	colChampagneSoft = ui.RGBA(214, 178, 114, 0.22)
-	colChampagneGlow = ui.RGBA(214, 178, 114, 0.42)
+	// 5-Tier Iris / Lavender Accent System (strictly hierarchical, zero flat wash)
+	colIrisMist     = ui.Hex("#F3EFFA")                // Tier 1: Mist Lilac (light surfaces, hover fills)
+	colIrisSoft     = ui.Hex("#CFC2EA")                // Tier 2: Soft Lavender (structural hairlines, outer rings, subtle halos)
+	colIrisSoftGlow = ui.RGBA(207, 194, 234, 0.36)     // Tier 2: Diffused lavender glow
+	colIrisMid      = ui.Hex("#8E72C8")                // Tier 3: Morandi Iris (active slider fills, playhead needle, active clip edge)
+	colIrisDeep     = ui.Hex("#6B4FA8")                // Tier 4: Deep Iris (playhead cap, viewfinder L-brackets, active cue core, reset text)
+	colIrisDeepGlow = ui.RGBA(107, 79, 168, 0.30)      // Tier 4: Focused iris shadow
+	colRosewood     = ui.Hex("#262133")                // Tier 5: Smoked Rosewood-Black (primary CTA pills)
+	colRosewoodTop  = ui.RGBA(236, 228, 252, 0.24)     // Tier 5: Subtle lavender-white specular top rim
 
 	colStatusGreen = ui.RGB(52, 199, 134)
-	colStatusAmber = ui.RGB(228, 162, 54)
+	colStatusAmber = ui.RGB(216, 154, 62)
 )
 
 // drawGlassIsland paints a frosted liquid glass surface with soft multi-layer
@@ -132,29 +135,29 @@ func (a *studioApp) precisionSlider(
 			trackRect := ui.Rect{X: r.X + pad, Y: cy - trackH/2, W: trackW, H: trackH}
 			p.Fill(trackRect, ui.RGBA(30, 36, 52, 0.12), trackH/2)
 
-			// Active fill (neutral silver-gray or luminous champagne gold)
-			fillCol := ui.RGBA(30, 36, 52, 0.24)
+			// Active fill: Tier 3 Morandi Iris for primary/dragging, Tier 2 Soft Lavender for secondary
+			fillCol := colIrisSoft
 			if accentGold || st.dragging {
-				fillCol = colChampagne
+				fillCol = colIrisMid
 			}
 			activeW := max(thumbX-(r.X+pad), 0)
 			if activeW > 0 {
 				p.Fill(ui.Rect{X: r.X + pad, Y: cy - trackH/2, W: activeW, H: trackH}, fillCol, trackH/2)
 			}
 
-			// Pearl circular thumb with soft shadow & champagne glow when active
+			// Pearl circular thumb with Tier 2 lavender halo & Tier 4 deep iris rim when active
 			thumbR := float32(8.5)
 			thumbBox := ui.Rect{X: thumbX - thumbR, Y: cy - thumbR, W: thumbR * 2, H: thumbR * 2}
 			if accentGold || st.dragging {
 				glowBox := ui.Rect{X: thumbX - thumbR - 3, Y: cy - thumbR - 3, W: (thumbR + 3) * 2, H: (thumbR + 3) * 2}
-				p.Fill(glowBox, colChampagneSoft, thumbR+3)
+				p.Fill(glowBox, colIrisSoftGlow, thumbR+3)
 			}
-			p.Shadow(thumbBox, thumbR, 0, 2, 7, 0, ui.RGBA(24, 30, 44, 0.18))
+			p.Shadow(thumbBox, thumbR, 0, 2, 7, 0, ui.RGBA(34, 28, 52, 0.16))
 			p.Fill(thumbBox, colGlassSolid, thumbR)
 			if accentGold || st.dragging {
-				p.Stroke(thumbBox, colChampagne, thumbR, 1.6)
+				p.Stroke(thumbBox, colIrisDeep, thumbR, 1.6)
 			} else {
-				p.Stroke(thumbBox, colHairlineLight, thumbR, 1.0)
+				p.Stroke(thumbBox, colIrisSoft, thumbR, 1.2)
 			}
 		})
 	})

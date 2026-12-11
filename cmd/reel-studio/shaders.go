@@ -7,9 +7,9 @@ import (
 	"github.com/egoist/mygo/ui/shader"
 )
 
-// Kage fragment shader for the Luminous Pearl Liquid Glass workspace backdrop:
-// warm pearl base (#F5F5F7 -> #EFF0F6) + soft champagne-gold (#F4E6CE) and
-// morning-mist lavender (#E8E6F5) atmospheric corner washes + fine etched-glass micro-grain.
+// Kage fragment shader for the Luminous Pearl × Iris Liquid Glass workspace backdrop:
+// cool pearl base (#F8F7FB -> #F1EFF7) + subtle lavender mist (#EAE4F7) & lilac haze (#F3EFFA)
+// atmospheric corner washes + fine etched-glass micro-grain.
 const pearlBackdropShaderSrc = `package main
 
 var GrainStrength float
@@ -23,30 +23,30 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	sz := rectSize()
 	uv := pos / max(sz, vec2(1, 1))
 
-	// Luminous pearl vertical & diagonal base
-	topPearl := vec3(0.968, 0.967, 0.976)
-	botPearl := vec3(0.938, 0.942, 0.962)
-	col := mix(topPearl, botPearl, clamp(uv.y*0.85 + uv.x*0.15, 0.0, 1.0))
+	// Luminous pearl base with a whisper of cool lilac-white
+	topPearl := vec3(0.974, 0.970, 0.986)
+	botPearl := vec3(0.946, 0.942, 0.968)
+	col := mix(topPearl, botPearl, clamp(uv.y*0.82 + uv.x*0.18, 0.0, 1.0))
 
-	// Warm champagne-gold atmospheric wash (upper-center / right)
-	dChamp := length((uv - vec2(0.56, 0.14)) * vec2(1.05, 1.25))
-	champ := exp(-dChamp * dChamp * 2.4) * 0.42
-	col = mix(col, vec3(0.965, 0.910, 0.818), clamp(champ, 0.0, 0.48))
+	// Primary lavender-mist atmospheric wash (#EAE4F7) in upper-right & lower-right
+	dLav1 := length((uv - vec2(0.88, 0.16)) * vec2(1.05, 1.2))
+	lav1 := exp(-dLav1 * dLav1 * 2.3) * 0.50
+	col = mix(col, vec3(0.918, 0.894, 0.969), clamp(lav1, 0.0, 0.52))
 
-	// Secondary soft golden warmth near lower-left
-	dWarm2 := length((uv - vec2(0.14, 0.88)) * vec2(1.2, 1.1))
-	warm2 := exp(-dWarm2 * dWarm2 * 3.0) * 0.24
-	col = mix(col, vec3(0.958, 0.908, 0.824), clamp(warm2, 0.0, 0.28))
+	// Secondary soft lavender mist (#EAE4F7) in lower-left corner
+	dLav2 := length((uv - vec2(0.12, 0.88)) * vec2(1.15, 1.05))
+	lav2 := exp(-dLav2 * dLav2 * 2.7) * 0.42
+	col = mix(col, vec3(0.918, 0.894, 0.969), clamp(lav2, 0.0, 0.44))
 
-	// Morning-mist lavender wash (right edge & lower-right)
-	dLav := length((uv - vec2(0.92, 0.72)) * vec2(1.15, 0.95))
-	lav := exp(-dLav * dLav * 2.5) * 0.44
-	col = mix(col, vec3(0.896, 0.894, 0.968), clamp(lav, 0.0, 0.48))
+	// Tier-1 mist lilac (#F3EFFA) airy halo behind center-upper canvas
+	dLilac := length((uv - vec2(0.46, 0.12)) * vec2(1.1, 1.3))
+	lilac := exp(-dLilac * dLilac * 2.6) * 0.34
+	col = mix(col, vec3(0.953, 0.937, 0.980), clamp(lilac, 0.0, 0.36))
 
-	// Subtle cool mist in upper-left corner
-	dMist := length((uv - vec2(0.06, 0.08)) * vec2(1.3, 1.2))
-	mist := exp(-dMist * dMist * 3.2) * 0.22
-	col = mix(col, vec3(0.918, 0.926, 0.972), clamp(mist, 0.0, 0.26))
+	// Subtle cool iris veil near lower-right dock edge
+	dIris := length((uv - vec2(0.92, 0.84)) * vec2(1.2, 1.0))
+	iris := exp(-dIris * dIris * 2.8) * 0.32
+	col = mix(col, vec3(0.896, 0.874, 0.958), clamp(iris, 0.0, 0.34))
 
 	// Fine frosted micro-grain (subtle etched-glass tactile finish, zero blotchiness)
 	g1 := hash12(floor(pos)) - 0.5

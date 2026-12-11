@@ -257,15 +257,15 @@ func runVerifyShots(app *studioApp, outDir string) {
 	}
 
 	if app.ctrl != nil {
-		// 1. Default loaded Halcyon project (Luminous Pearl frosted backdrop + filmstrip + champagne playhead)
-		captureState("01-pearl-zh-default", func() {
+		// 1. Default loaded Halcyon project (Luminous Pearl × 5-Tier Iris backdrop + filmstrip + iris playhead)
+		captureState("01-iris-default", func() {
 			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("seg-today")
 		})
 
-		// 2. Selected cam-share-drawer with champagne-gold sliders & optical L-bracket focus guide
-		captureState("02-pearl-zh-focus", func() {
+		// 2. Selected cam-share-drawer with 5-tier Iris sliders & Deep Iris optical L-bracket focus guide
+		captureState("02-iris-focus", func() {
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			_ = app.ctrl.UpdateOverride("cam-share-drawer", func(ov *authoring.NodeOverride) {
@@ -275,15 +275,15 @@ func runVerifyShots(app *studioApp, outDir string) {
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 
-		// 3. One-click Studio Dark video theme framed inside the Luminous Pearl Liquid Glass shell
-		captureState("03-pearl-zh-dark", func() {
+		// 3. One-click Studio Dark video theme framed inside the Luminous Pearl × Iris shell
+		captureState("03-iris-dark-video", func() {
 			_ = app.ctrl.SetTheme(theme.StudioID)
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 	}
 
-	// 4. Luminous Pearl welcome gallery screen (no project loaded)
-	captureState("04-pearl-zh-welcome", func() {
+	// 4. Luminous Pearl × Iris welcome gallery screen (no project loaded)
+	captureState("04-iris-welcome", func() {
 		app.mu.Lock()
 		old := app.ctrl
 		app.ctrl = nil

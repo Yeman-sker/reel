@@ -10,7 +10,7 @@ ICNS_PATH="$BUILD_DIR/$APP_NAME.icns"
 
 mkdir -p "$BUILD_DIR" "$ICONSET_DIR"
 
-echo "==> Generating Luminous Pearl + Champagne-Gold viewfinder icon (1024x1024)"
+echo "==> Generating Luminous Pearl × Iris Lavender viewfinder icon (1024x1024)"
 swift - "$BUILD_DIR/icon_1024.png" << 'SWIFT'
 import AppKit
 import CoreGraphics
@@ -52,29 +52,29 @@ if let grad = CGGradient(colorsSpace: cs, colors: gradColors, locations: [0.0, 1
     ctx.drawLinearGradient(grad, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
 }
 
-// Warm champagne-gold atmospheric wash (upper-left)
-let goldGlow = [
-    CGColor(red: 0.96, green: 0.89, blue: 0.76, alpha: 0.55),
-    CGColor(red: 0.96, green: 0.89, blue: 0.76, alpha: 0.0),
+// Mist Lilac (#F3EFFA) atmospheric wash (upper-left)
+let lilacGlow = [
+    CGColor(red: 0.953, green: 0.937, blue: 0.980, alpha: 0.72),
+    CGColor(red: 0.953, green: 0.937, blue: 0.980, alpha: 0.0),
 ] as CFArray
-if let glow = CGGradient(colorsSpace: cs, colors: goldGlow, locations: [0.0, 1.0]) {
+if let glow = CGGradient(colorsSpace: cs, colors: lilacGlow, locations: [0.0, 1.0]) {
     ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 340, y: 740), startRadius: 20, endCenter: CGPoint(x: 340, y: 740), endRadius: 540, options: [])
 }
 
-// Soft morning lavender wash (lower-right)
+// Soft Lavender Mist (#EAE4F7) wash (lower-right)
 let lavGlow = [
-    CGColor(red: 0.88, green: 0.88, blue: 0.97, alpha: 0.52),
-    CGColor(red: 0.88, green: 0.88, blue: 0.97, alpha: 0.0),
+    CGColor(red: 0.918, green: 0.894, blue: 0.969, alpha: 0.78),
+    CGColor(red: 0.918, green: 0.894, blue: 0.969, alpha: 0.0),
 ] as CFArray
 if let glow = CGGradient(colorsSpace: cs, colors: lavGlow, locations: [0.0, 1.0]) {
-    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 720, y: 260), startRadius: 20, endCenter: CGPoint(x: 720, y: 260), endRadius: 500, options: [])
+    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 720, y: 260), startRadius: 20, endCenter: CGPoint(x: 720, y: 260), endRadius: 520, options: [])
 }
 ctx.restoreGState()
 
 // Crisp pearl outer & specular white inner rim
 ctx.saveGState()
 ctx.addPath(squircle)
-ctx.setStrokeColor(CGColor(red: 0.14, green: 0.16, blue: 0.22, alpha: 0.10))
+ctx.setStrokeColor(CGColor(red: 0.15, green: 0.13, blue: 0.20, alpha: 0.10))
 ctx.setLineWidth(4)
 ctx.strokePath()
 let innerSq = CGPath(roundedRect: rect.insetBy(dx: 4, dy: 4), cornerWidth: radius - 4, cornerHeight: radius - 4, transform: nil)
@@ -84,11 +84,9 @@ ctx.setLineWidth(6)
 ctx.strokePath()
 ctx.restoreGState()
 
-// Champagne-gold optical viewfinder corner brackets
+// Tier-4 Deep Iris (#6B4FA8) & Tier-3 Morandi Iris (#8E72C8) optical viewfinder corner brackets
 let vfRect = CGRect(x: 274, y: 318, width: 476, height: 388)
 let arm: CGFloat = 96
-ctx.setStrokeColor(CGColor(red: 0.835, green: 0.695, blue: 0.445, alpha: 1.0))
-ctx.setLineWidth(28)
 ctx.setLineCap(.round)
 ctx.setLineJoin(.round)
 
@@ -98,6 +96,19 @@ let corners: [(CGPoint, CGPoint, CGPoint)] = [
     (CGPoint(x: vfRect.minX, y: vfRect.maxY - arm), CGPoint(x: vfRect.minX, y: vfRect.maxY), CGPoint(x: vfRect.minX + arm, y: vfRect.maxY)),
     (CGPoint(x: vfRect.maxX - arm, y: vfRect.maxY), CGPoint(x: vfRect.maxX, y: vfRect.maxY), CGPoint(x: vfRect.maxX, y: vfRect.maxY - arm)),
 ]
+// Soft lavender outer halo behind brackets
+ctx.setStrokeColor(CGColor(red: 0.812, green: 0.761, blue: 0.918, alpha: 0.55))
+ctx.setLineWidth(42)
+for (p0, p1, p2) in corners {
+    ctx.beginPath()
+    ctx.move(to: p0)
+    ctx.addLine(to: p1)
+    ctx.addLine(to: p2)
+    ctx.strokePath()
+}
+// Deep Iris precision brackets
+ctx.setStrokeColor(CGColor(red: 0.420, green: 0.310, blue: 0.659, alpha: 1.0))
+ctx.setLineWidth(26)
 for (p0, p1, p2) in corners {
     ctx.beginPath()
     ctx.move(to: p0)
@@ -110,17 +121,17 @@ for (p0, p1, p2) in corners {
 let innerFrame = vfRect.insetBy(dx: 58, dy: 58)
 let innerPath = CGPath(roundedRect: innerFrame, cornerWidth: 28, cornerHeight: 28, transform: nil)
 ctx.addPath(innerPath)
-ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.42))
+ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.48))
 ctx.fillPath()
 ctx.addPath(innerPath)
-ctx.setStrokeColor(CGColor(red: 0.14, green: 0.16, blue: 0.22, alpha: 0.08))
+ctx.setStrokeColor(CGColor(red: 0.812, green: 0.761, blue: 0.918, alpha: 0.65))
 ctx.setLineWidth(4)
 ctx.strokePath()
 
-// Smoked charcoal center lens aperture dot with champagne halo
-ctx.setFillColor(CGColor(red: 0.835, green: 0.695, blue: 0.445, alpha: 0.28))
-ctx.fillEllipse(in: CGRect(x: 512 - 48, y: 512 - 48, width: 96, height: 96))
-ctx.setFillColor(CGColor(red: 0.165, green: 0.173, blue: 0.192, alpha: 1.0))
+// Tier-5 Smoked Rosewood-Black (#262133) center lens aperture dot with Tier-3 Morandi Iris halo
+ctx.setFillColor(CGColor(red: 0.557, green: 0.447, blue: 0.784, alpha: 0.24))
+ctx.fillEllipse(in: CGRect(x: 512 - 50, y: 512 - 50, width: 100, height: 100))
+ctx.setFillColor(CGColor(red: 0.149, green: 0.129, blue: 0.200, alpha: 1.0))
 ctx.fillEllipse(in: CGRect(x: 512 - 26, y: 512 - 26, width: 52, height: 52))
 
 guard let img = ctx.makeImage() else { fatalError("makeImage failed") }
