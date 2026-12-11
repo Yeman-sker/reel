@@ -20,10 +20,12 @@ internal/capture      (macOS CoreGraphics/AppKit window discovery, composite cap
         │
         ▼
 internal/engine       (Stateless orchestration core + live SessionManager shared by CLI & MCP)
+internal/studio       (Headless-testable Studio controller: LRU viewport cache, atomic JSON overrides)
         │
         ▼
 cmd/reel              (Thin headless CLI adapter with --json receipts)
 cmd/reel-mcp          (Thin stdio JSON-RPC 2.0 MCP server over internal/engine)
+cmd/reel-studio       (Thin MyGo native macOS refinement workbench over internal/studio)
 ```
 
 ## Compilation Pipeline (`internal/compiler`)
@@ -41,4 +43,5 @@ cmd/reel-mcp          (Thin stdio JSON-RPC 2.0 MCP server over internal/engine)
 - **`internal/eval`**: Uses `mygo/ui` and `mygo/ui/shader` Kage fragment shaders (`stageShader` for procedural paper/studio backdrops, `spotlightShader` rendered onto a transparent half-res `ui.Canvas` with exact camera crop projection `ProjectFocusToFrame` and edge-bleed suppression, plus `windowFrameShader`). Analytical damped spring physics (`EvalSpring`) guarantee identical pixels for any frame index regardless of evaluation order.
 - **`internal/audio`**: Pure-Go stereo 48kHz float32 mixer combining `bgm`, `sfx`, and `voiceover` tracks with fade-in/fade-out, attack/release envelope follower for smooth BGM ducking under voiceover, and `tanh` soft limiting above 0.88.
 - **`internal/sink`**: Streams raw RGBA frames into `ffmpeg` (`h264_videotoolbox` hardware encoding on Apple Silicon) and muxes the mixed 48kHz WAV stream as stereo 48kHz AAC.
-- **`internal/capture`**: Platform-isolated (`darwin.go` + `bundle_darwin.m` vs `other.go`). Checks `CGPreflightScreenCaptureAccess()` before capture to emit structured `PermissionError` rather than hanging, computes composite app bounds across on-screen windows, polls global pointer events at 60Hz into normalized `[0,1]×[0,1]` telemetry, and finalizes self-contained immutable `Take Bundle`s.
+- **`internal/capture`**: Platform-isolated (`darwin.go` + `sck_darwin.m` + `bundle_darwin.m` vs `other.go`). Uses native macOS `ScreenCaptureKit` (`SCShareableContent` + `SCContentFilter(desktopIndependentWindow:)` + `SCStream` + `AVAssetWriter`) for zero-disturbance background window capture across Spaces without stealing focus or capturing foreground occlusions, plus native `sourceRect` region capture and 60Hz normalized `[0,1]×[0,1]` telemetry.
+- **`internal/studio` & `cmd/reel-studio`**: Strictly enforces the declarative-override invariant — every inspector tweak (zoom, spotlight, focus rect, scale, start/end offset, theme, aspect) writes atomically to `project.reel.json` and triggers `internal/compiler.Compile` rather than mutating `Render IR`. Supports `--verify-shots <dir>` for isolated 2x Retina GPU screenshot verification.

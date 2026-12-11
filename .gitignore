@@ -1,6 +1,7 @@
 # Binaries & build outputs
 /reel
 /reel-mcp
+/reel-studio
 .build/
 *.exe
 *.out

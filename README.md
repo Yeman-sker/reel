@@ -4,7 +4,7 @@ Deterministic product demo and showreel rendering engine built in Go on top of [
 
 Reel separates raw capture assets (**Take Bundles**) from declarative edit scripts (**`project.reel.json`**) and deterministic frame-quantized timelines (**Render IR**), enabling AI agents and developers to produce keynote-grade 1080p/60fps product videos, high-resolution stills, and sub-second semantic contact sheets.
 
-## Features (Milestone 1 + Milestone 2)
+## Features (Milestone 1 + Milestone 2 + Milestone 3)
 
 - **Immutable Take Bundles (`pkg/take`)**: Self-contained directory format (`manifest.json`, `media/`, `telemetry/events.jsonl`, `telemetry/markers.json`, `proxy/contact-sheet.jpg`) supporting static screenshots and MP4/MOV video streams with normalized `[0,1]×[0,1]` telemetry and optional `ui_bounds`.
 - **Standard JSON Authoring IR (`pkg/authoring`)**: Frame-rate-independent logical timing and relative anchors (`marker("share-drawer") + 200ms`, `prev.end - 300ms`, `beat(16)`), recursive composition (`title_card`, `segment`, `transition`, `sequence`), multi-track `audio_tracks` (`bgm` / `sfx` / `voiceover`, fade-in/out, loop), and stable-ID declarative `overrides`.
@@ -25,15 +25,22 @@ Reel separates raw capture assets (**Take Bundles**) from declarative edit scrip
   - Stereo 48kHz float32 mixing for `bgm`, `sfx`, and `voiceover` tracks with per-track gain, fade-in/fade-out, looping, automatic smooth BGM ducking under voiceover, and `tanh` soft limiting, muxed as 48kHz stereo AAC into the final MP4.
 - **Thin stdio JSON-RPC 2.0 MCP Server (`cmd/reel-mcp`)**:
   - 100% shares `internal/engine` with zero duplicated business logic; exposes 11 symmetric tools including live `reel_record_start` / `reel_record_mark` / `reel_record_stop`.
+- **Native MyGo Refinement Workbench (`cmd/reel-studio`, `internal/studio`)**:
+  - Thin macOS native dark-graphite workbench over `internal/compiler` + `internal/eval` with LRU-cached live viewport, `Space` / `←` / `→` transport controls, clickable semantic track strip (`TitleCard` / `Segment` / `Camera Cue` / `Callout`), restrained focus-guide overlay, one-click `Theme Pack` & `Aspect` switching, declarative `overrides[nodeID]` inspector (atomically persisted to `project.reel.json` and recompiled live), and non-blocking `Export Still` / `Preview Sheet` / `Export MP4`.
 
 ## CLI Quick Reference
 
 All commands support `--json` for structured machine-readable receipts and `diagnostics[]`.
 
 ```bash
-# Build CLI and MCP server
+# Build CLI, MCP server, and Native Studio
 go build -o reel ./cmd/reel
 go build -o reel-mcp ./cmd/reel-mcp
+go build -o reel-studio ./cmd/reel-studio
+
+# Launch Native Studio on a project.reel.json
+./reel-studio --project project.reel.json
+# Shortcuts: Space (Play/Pause), Left/Right (±1 frame), Shift+Left/Right (±10 frames)
 
 # 1. Discover capturable macOS windows
 ./reel windows --json
