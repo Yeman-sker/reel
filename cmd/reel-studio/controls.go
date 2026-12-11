@@ -11,6 +11,19 @@ const (
 	fontMono    = "SF Mono, Menlo, PingFang SC"
 )
 
+// Concentric Corner Radius System (20 -> 16 -> 12 -> 10 -> 9 -> 8 -> 4)
+// Obeys R_inner ≈ R_outer - padding so every surface feels warm and calm without bubble-pill excess.
+const (
+	radiusIsland    float32 = 20 // Floating glass islands (Inspector, Timeline, Welcome card)
+	radiusViewport  float32 = 16 // Primary optical viewport canvas
+	radiusTransport float32 = 16 // Floating transport dock
+	radiusCard      float32 = 12 // Filmstrip clip cards, brand bar, primary CTAs, segmented wells, emblem plate
+	radiusIconBtn   float32 = 10 // Ghost icon button & transport icon hover/active fills
+	radiusControl   float32 = 9  // Segmented active card (12 - 3 padding), Reset chip, Play button
+	radiusSmall     float32 = 8  // Bottom Cue track groove, diagnostic well, focus frame hairline
+	radiusMicro     float32 = 4  // Optical viewfinder L-bracket corner radius & playhead cap
+)
+
 func pearlTheme() *ui.Theme {
 	t := ui.LightTheme()
 	t.Background = colPearlBg
@@ -21,6 +34,7 @@ func pearlTheme() *ui.Theme {
 	t.Text = colInkPrimary
 	t.TextMuted = colInkSecondary
 	t.Accent = colIrisMid
+	t.Radius = radiusControl
 	t.Font = fontUI
 	t.FontSize = 13
 	return t
