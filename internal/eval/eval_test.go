@@ -26,6 +26,42 @@ func TestSpringConverges(t *testing.T) {
 	}
 }
 
+func TestProjectFocusToFrameZoomAndPan(t *testing.T) {
+	frame := renderir.Rect{X: 0, Y: 0, W: 1440, H: 900}
+
+	// 1. Zoom 1.0 interior rect maps proportionally
+	focusInterior := take.NormalizedRect{X: 0.25, Y: 0.20, W: 0.50, H: 0.50}
+	crop1 := ComputeCameraCrop(2000, 1250, 0.5, 0.5, 1.0)
+	proj1 := ProjectFocusToFrame(focusInterior, 2000, 1250, crop1, frame, 32)
+	if math.Abs(proj1.X-360) > 0.5 || math.Abs(proj1.W-720) > 0.5 {
+		t.Fatalf("zoom=1.0 interior projection = %+v, want X=360 W=720", proj1)
+	}
+
+	// 2. Zoom 1.46 focusing right-edge drawer (e.g. Halcyon share drawer x=0.72..1.00)
+	// Crop clamps right edge to srcW, so projected right edge touches frame.W and extends past feather to avoid gray border leak.
+	drawer := take.NormalizedRect{X: 0.72, Y: 0.02, W: 0.28, H: 0.96}
+	cx, cy := drawer.Center()
+	crop2 := ComputeCameraCrop(2000, 1250, cx, cy, 1.46)
+	if math.Abs((crop2.X+crop2.W)-2000) > 0.5 {
+		t.Fatalf("expected right-clamped crop, got %+v", crop2)
+	}
+	proj2 := ProjectFocusToFrame(drawer, 2000, 1250, crop2, frame, 32)
+	wantLeft := (0.72*2000 - crop2.X) / crop2.W * frame.W
+	if math.Abs(proj2.X-wantLeft) > 0.5 {
+		t.Fatalf("drawer left edge = %.2f, want %.2f", proj2.X, wantLeft)
+	}
+	if proj2.X+proj2.W < frame.W+32 {
+		t.Fatalf("expected right edge extended past feather (>= %.1f) to prevent gray edge strip, got %.2f", frame.W+32, proj2.X+proj2.W)
+	}
+
+	// 3. Focus completely outside cropped viewport yields empty rect
+	offscreen := take.NormalizedRect{X: 0.0, Y: 0.0, W: 0.1, H: 0.1}
+	projOff := ProjectFocusToFrame(offscreen, 2000, 1250, crop2, frame, 32)
+	if projOff.W != 0 || projOff.H != 0 {
+		t.Fatalf("expected empty rect for offscreen focus, got %+v", projOff)
+	}
+}
+
 func TestEvalFrameBothThemes(t *testing.T) {
 	imgPath := filepath.Join(t.TempDir(), "ui.png")
 	img := image.NewRGBA(image.Rect(0, 0, 640, 400))

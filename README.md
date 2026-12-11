@@ -4,10 +4,10 @@ Deterministic product demo and showreel rendering engine built in Go on top of [
 
 Reel separates raw capture assets (**Take Bundles**) from declarative edit scripts (**`project.reel.json`**) and deterministic frame-quantized timelines (**Render IR**), enabling AI agents and developers to produce keynote-grade 1080p/60fps product videos, high-resolution stills, and sub-second semantic contact sheets.
 
-## Features (Milestone 1)
+## Features (Milestone 1 + Milestone 2)
 
 - **Immutable Take Bundles (`pkg/take`)**: Self-contained directory format (`manifest.json`, `media/`, `telemetry/events.jsonl`, `telemetry/markers.json`, `proxy/contact-sheet.jpg`) supporting static screenshots and MP4/MOV video streams with normalized `[0,1]×[0,1]` telemetry and optional `ui_bounds`.
-- **Standard JSON Authoring IR (`pkg/authoring`)**: Frame-rate-independent logical timing and relative anchors (`marker("share-drawer") + 200ms`, `prev.end - 300ms`, `beat(16)`), recursive composition (`title_card`, `segment`, `transition`, `sequence`), and stable-ID declarative `overrides`.
+- **Standard JSON Authoring IR (`pkg/authoring`)**: Frame-rate-independent logical timing and relative anchors (`marker("share-drawer") + 200ms`, `prev.end - 300ms`, `beat(16)`), recursive composition (`title_card`, `segment`, `transition`, `sequence`), multi-track `audio_tracks` (`bgm` / `sfx` / `voiceover`, fade-in/out, loop), and stable-ID declarative `overrides`.
 - **Deterministic 3-Pass Compiler (`internal/compiler`)**:
   1. **Anchor Resolution** → quantized `[startFrame, endFrame)` with rational `FPSNum/FPSDen` timebase.
   2. **Camera & Layout Solver** → aspect-aware safe-area framing (`16:9` / `9:16` / `1:1`) with strict focus priority: `explicit_rect > ui_bounds > cursor_cluster > full_viewport`.
@@ -15,44 +15,69 @@ Reel separates raw capture assets (**Take Bundles**) from declarative edit scrip
 - **Theme Packs (`pkg/theme`)**: Pluggable visual and motion grammar with built-in **`kyoto-paper`** and **`studio-dark`** themes.
 - **Kage Shader Frame Evaluator & Hardware Export (`internal/mediadecode`, `internal/eval`, `internal/sink`)**:
   - Dual-mode `FrameSource` (`Sequential` pipe for video export, `RandomAccess` LRU cache for stills/preview sheets).
-  - Kage fragment shaders (`mygo/ui/shader`) for procedural stage backgrounds and feathered SDF focus spotlights, paired with damped spring camera motion and native typography.
+  - Kage fragment shaders (`mygo/ui/shader`) for procedural stage backgrounds and camera-projected SDF focus spotlights, paired with damped spring camera motion and native typography.
   - Apple Silicon VideoToolbox (`h264_videotoolbox`) 1080p/60fps MP4 export, high-res PNG stills, and annotated semantic `preview-sheet` generation.
+- **Native macOS Capture & Telemetry (`internal/capture`)**:
+  - Window/app discovery (`reel windows --json`) returning PID, BundleID, title, and window geometry via CoreGraphics + AppKit.
+  - Application Composite Capture (union bounding rect of main window + attached popovers) and Region Capture with structured `SCREEN_RECORDING_PERMISSION_DENIED` diagnostics when permission is missing.
+  - Normalized `[0,1]×[0,1]` pointer/click telemetry recording (`telemetry/events.jsonl`), live semantic `Mark(label, meta)` tagging (`telemetry/markers.json`), and automatic immutable `Take Bundle` finalization.
+- **Pure-Go 48kHz Multi-Track Audio Mixer (`internal/audio`)**:
+  - Stereo 48kHz float32 mixing for `bgm`, `sfx`, and `voiceover` tracks with per-track gain, fade-in/fade-out, looping, automatic smooth BGM ducking under voiceover, and `tanh` soft limiting, muxed as 48kHz stereo AAC into the final MP4.
+- **Thin stdio JSON-RPC 2.0 MCP Server (`cmd/reel-mcp`)**:
+  - 100% shares `internal/engine` with zero duplicated business logic; exposes 11 symmetric tools including live `reel_record_start` / `reel_record_mark` / `reel_record_stop`.
 
 ## CLI Quick Reference
 
 All commands support `--json` for structured machine-readable receipts and `diagnostics[]`.
 
 ```bash
-# Build CLI
+# Build CLI and MCP server
 go build -o reel ./cmd/reel
+go build -o reel-mcp ./cmd/reel-mcp
 
-# 1. Ingest a screenshot or MP4/MOV video into a Take Bundle (+ proxy contact sheet)
+# 1. Discover capturable macOS windows
+./reel windows --json
+
+# 2. Record a macOS app or region directly into a Take Bundle
+./reel record --app Halcyon --duration 8s --out takes/live-demo --json
+./reel record --region 0,0,1440,900 --duration 5s --out takes/region-demo --json
+
+# 3. Ingest an existing screenshot or MP4/MOV video into a Take Bundle
 ./reel ingest --in shot.png --out takes/today --id today \
   --product-id halcyon --product-name Halcyon --markers markers.json --json
 
-# 2. Inspect Take Bundle metadata, markers, and proxy path
+# 4. Inspect Take Bundle metadata, markers, and proxy path
 ./reel inspect take takes/today --json
 
-# 3. Compile project.reel.json without rendering (zero render cost)
+# 5. Compile project.reel.json without rendering (zero render cost)
 ./reel compile project.reel.json --dry-run --json
 
-# 4. Generate an annotated semantic keyframe review sheet
+# 6. Generate an annotated semantic keyframe review sheet
 ./reel preview-sheet project.reel.json --out preview-sheet.png --json
 
-# 5. Render a single high-resolution still at a timestamp or frame
+# 7. Render a single high-resolution still at a timestamp or frame
 ./reel still project.reel.json --at 3500ms --out still.png --json
 
-# 6. Export 1080p/60fps MP4 via VideoToolbox hardware encoding
+# 8. Export 1080p/60fps MP4 via VideoToolbox hardware encoding + 48kHz AAC mix
 ./reel render project.reel.json --out demo.mp4 --json
 
 # List built-in themes
 ./reel themes --json
 ```
 
+## MCP Server (`cmd/reel-mcp`)
+
+Run `./reel-mcp` over stdio (JSON-RPC 2.0, MCP `2024-11-05`). Exposed tools:
+
+- `reel_list_windows`, `reel_list_themes`
+- `reel_ingest`, `reel_inspect_take`
+- `reel_compile`, `reel_preview_sheet`, `reel_still`, `reel_render`
+- `reel_record_start`, `reel_record_mark`, `reel_record_stop`
+
 ## Development
 
 ```bash
-go test -count=1 -v ./...
+go test -count=1 ./...
 go vet ./...
 ```
 

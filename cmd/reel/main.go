@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	"reel/internal/capture"
 	"reel/internal/engine"
 	"reel/internal/sink"
 	"reel/pkg/take"
@@ -42,6 +44,10 @@ func run(ctx context.Context, args []string) error {
 		return cmdRender(ctx, args[1:])
 	case "themes":
 		return cmdThemes(args[1:])
+	case "windows":
+		return cmdWindows(ctx, args[1:])
+	case "record":
+		return cmdRecord(ctx, args[1:])
 	case "-h", "--help", "help":
 		printUsage()
 		return nil
@@ -264,6 +270,98 @@ func cmdThemes(args []string) error {
 	return nil
 }
 
+func cmdWindows(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("windows", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	resp, err := engine.ListWindows(ctx)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(resp)
+	}
+	for _, w := range resp.Windows {
+		fmt.Printf("PID %-6d  WID %-6d  %-24s  (%s)  %.0fx%.0f @ (%.0f,%.0f)  %s\n",
+			w.PID, w.WindowID, w.AppName, w.BundleID, w.W, w.H, w.X, w.Y, w.Title)
+	}
+	return nil
+}
+
+func cmdRecord(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	appName := fs.String("app", "", "target macOS application name (Application Composite Capture)")
+	bundleID := fs.String("bundle-id", "", "target macOS bundle identifier")
+	pid := fs.Int("pid", 0, "target process ID")
+	regionStr := fs.String("region", "", "explicit capture region x,y,w,h")
+	durationStr := fs.String("duration", "5s", "recording duration (e.g. 5s, 10s)")
+	outDir := fs.String("out", "", "output Take Bundle directory")
+	id := fs.String("id", "", "optional take id")
+	prodID := fs.String("product-id", "", "optional product id")
+	prodName := fs.String("product-name", "", "optional product name")
+	prodTag := fs.String("product-tagline", "", "optional product tagline")
+	prodAccent := fs.String("product-accent", "", "optional product accent hex color")
+	prodRev := fs.String("product-revision", "", "optional product revision")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	if *outDir == "" {
+		return fmt.Errorf("usage: reel record [--app <name> | --region x,y,w,h] --duration 5s --out <take-dir> [--json]")
+	}
+	dur, err := time.ParseDuration(*durationStr)
+	if err != nil || dur <= 0 {
+		return fmt.Errorf("invalid --duration %q: %w", *durationStr, err)
+	}
+
+	target := capture.RecordTarget{
+		AppName:  *appName,
+		BundleID: *bundleID,
+		PID:      *pid,
+	}
+	if *regionStr != "" {
+		reg, err := capture.ParseRegion(*regionStr)
+		if err != nil {
+			return err
+		}
+		target.Region = &reg
+	}
+
+	var prod *take.ProductMeta
+	if *prodID != "" || *prodName != "" {
+		prod = &take.ProductMeta{
+			ID:          *prodID,
+			Name:        *prodName,
+			Tagline:     *prodTag,
+			AccentColor: *prodAccent,
+			Revision:    *prodRev,
+		}
+	}
+
+	resp, err := engine.Record(ctx, capture.RecordConfig{
+		OutDir:   *outDir,
+		TakeID:   *id,
+		Target:   target,
+		Duration: dur,
+		Product:  prod,
+	})
+	if err != nil {
+		if *asJSON && capture.IsPermissionError(err) {
+			_ = writeJSON(map[string]any{"error": err})
+		}
+		return err
+	}
+	if *asJSON {
+		return writeJSON(resp)
+	}
+	fmt.Printf("Recorded take %q -> %s (%dx%d, %dms, %d events, %d markers)\n",
+		resp.Bundle.ID, resp.Bundle.Dir, resp.Bundle.Source.Width, resp.Bundle.Source.Height,
+		resp.Bundle.Source.DurationMs, resp.Bundle.EventCount, resp.Bundle.MarkerCount)
+	return nil
+}
+
 func writeJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -310,5 +408,7 @@ Commands:
   reel preview-sheet <project.reel.json> --out <path.png> [--json]
   reel still <project.reel.json> --at <ms|frame> --out <path.png> [--json]
   reel render <project.reel.json> --out <path.mp4> [--json]
+  reel windows [--json]
+  reel record [--app <name> | --region x,y,w,h] --duration 5s --out <take-dir> [--json]
   reel themes [--json]`)
 }

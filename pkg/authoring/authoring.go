@@ -127,9 +127,12 @@ type Node struct {
 type AudioTrack struct {
 	ID         string  `json:"id"`
 	Path       string  `json:"path"`
+	Role       string  `json:"role,omitempty"` // "bgm" (default), "sfx", "voiceover"
 	Start      string  `json:"start,omitempty"`
 	DurationMs int64   `json:"duration_ms,omitempty"`
 	GainDB     float64 `json:"gain_db,omitempty"`
+	FadeInMs   int64   `json:"fade_in_ms,omitempty"`
+	FadeOutMs  int64   `json:"fade_out_ms,omitempty"`
 	Loop       bool    `json:"loop,omitempty"`
 }
 

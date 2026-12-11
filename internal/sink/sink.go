@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"reel/internal/audio"
 	"reel/internal/mediadecode"
 	"reel/pkg/renderir"
 	"reel/pkg/take"
@@ -115,11 +116,56 @@ func RenderMP4(
 		"-i", "pipe:0",
 	}
 
-	// Optional first audio track muxing
+	// Mix multi-track 48kHz audio (BGM + SFX + Voiceover with smooth ducking) into temp WAV
 	hasAudio := false
-	if len(tl.AudioMix) > 0 && tl.AudioMix[0].Path != "" {
-		if _, err := os.Stat(tl.AudioMix[0].Path); err == nil {
-			args = append(args, "-i", tl.AudioMix[0].Path, "-shortest")
+	var tempAudioWAV string
+	if len(tl.AudioMix) > 0 {
+		pack, ok := theme.Get(tl.ThemeID)
+		if !ok {
+			pack = theme.MustGet(theme.DefaultID)
+		}
+		var tracks []audio.Track
+		for _, ac := range tl.AudioMix {
+			if ac.Path == "" {
+				continue
+			}
+			if _, err := os.Stat(ac.Path); err != nil {
+				continue
+			}
+			pcm, err := audio.DecodeFileToPCM48k(ctx, ac.Path)
+			if err != nil {
+				return nil, fmt.Errorf("sink: decode audio track %q: %w", ac.ID, err)
+			}
+			startMs := tl.FPS.FrameToMs(ac.StartFrame)
+			endMs := tl.FPS.FrameToMs(ac.EndFrame)
+			tracks = append(tracks, audio.Track{
+				ID:             ac.ID,
+				Role:           audio.Role(ac.Role),
+				Samples:        pcm,
+				StartSample:    audio.MsToSamples(startMs),
+				EndSample:      audio.MsToSamples(endMs),
+				GainDB:         ac.GainDB,
+				FadeInSamples:  audio.MsToSamples(ac.FadeInMs),
+				FadeOutSamples: audio.MsToSamples(ac.FadeOutMs),
+				Loop:           ac.Loop,
+			})
+		}
+		if len(tracks) > 0 {
+			mixCfg := audio.DefaultMixConfig(audio.MsToSamples(tl.DurationMs))
+			mixCfg.MasterGainDB = pack.Audio.MasterGainDB
+			mixCfg.DuckDB = pack.Audio.MusicDuckDB
+			mixed := audio.Mix(tracks, mixCfg)
+			tmpFile, err := os.CreateTemp("", "reel-mix-*.wav")
+			if err != nil {
+				return nil, fmt.Errorf("sink: create temp audio wav: %w", err)
+			}
+			tempAudioWAV = tmpFile.Name()
+			_ = tmpFile.Close()
+			defer os.Remove(tempAudioWAV)
+			if err := audio.WriteWAV(tempAudioWAV, mixed); err != nil {
+				return nil, fmt.Errorf("sink: write temp audio wav: %w", err)
+			}
+			args = append(args, "-i", tempAudioWAV, "-shortest")
 			hasAudio = true
 		}
 	}
@@ -132,7 +178,7 @@ func RenderMP4(
 		"-movflags", "+faststart",
 	)
 	if hasAudio {
-		args = append(args, "-c:a", "aac", "-b:a", "192k")
+		args = append(args, "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k")
 	} else {
 		args = append(args, "-an")
 	}

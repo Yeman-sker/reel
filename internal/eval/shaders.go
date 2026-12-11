@@ -66,7 +66,7 @@ func sdRoundedBox(p vec2, b vec2, r float) float {
 
 func Fragment(dst vec4, pos vec2) vec4 {
 	d := sdRoundedBox(pos - FocusBox.xy, FocusBox.zw, SpotParams.x)
-	outside := smoothstep(-SpotParams.y*0.25, SpotParams.y, d)
+	outside := smoothstep(0.0, SpotParams.y, d)
 	a := clamp(outside * SpotParams.z, 0.0, 0.85)
 	// Premultiplied dark ink tint
 	return vec4(0.03*a, 0.04*a, 0.06*a, a)

@@ -428,28 +428,13 @@ func drawSegment(
 	// Compute zoomed source crop rect (clamped so no empty edge ever shows inside the frame)
 	srcW := float64(seg.SourceWidth)
 	srcH := float64(seg.SourceHeight)
-	cropW := srcW / cam.zoom
-	cropH := srcH / cam.zoom
-	cropX := cam.focusX*srcW - cropW/2
-	cropY := cam.focusY*srcH - cropH/2
-	if cropX < 0 {
-		cropX = 0
-	}
-	if cropY < 0 {
-		cropY = 0
-	}
-	if cropX+cropW > srcW {
-		cropX = srcW - cropW
-	}
-	if cropY+cropH > srcH {
-		cropY = srcH - cropH
-	}
+	crop := ComputeCameraCrop(srcW, srcH, cam.focusX, cam.focusY, cam.zoom)
 
 	srcRect := ui.Rect{
-		X: float32(cropX),
-		Y: float32(cropY),
-		W: float32(cropW),
-		H: float32(cropH),
+		X: float32(crop.X),
+		Y: float32(crop.Y),
+		W: float32(crop.W),
+		H: float32(crop.H),
 	}
 
 	// Clipped rounded window content
@@ -462,16 +447,28 @@ func drawSegment(
 
 		// Optional Kage spotlight dimming outside active focus_rect
 		if cam.spotlight > 0.01 && cam.focusRect.Valid() {
-			// Map focusRect from source coordinates into frame-local coordinates
-			fx0 := (cam.focusRect.X*srcW - cropX) / cropW * float64(fr.W)
-			fy0 := (cam.focusRect.Y*srcH - cropY) / cropH * float64(fr.H)
-			fw := (cam.focusRect.W * srcW) / cropW * float64(fr.W)
-			fh := (cam.focusRect.H * srcH) / cropH * float64(fr.H)
-
-			// Draw Kage spotlightShader into a half-res canvas for smooth feathering + speed
 			dimAlpha := pack.Frame.SpotlightOpacity * cam.spotlight * a
 			if dimAlpha > 0.01 {
-				drawSpotlightOverlay(p, fr, fx0+fw/2, fy0+fh/2, fw/2, fh/2, float32(pack.Frame.SpotlightFeather), float32(dimAlpha))
+				proj := ProjectFocusToFrame(
+					cam.focusRect,
+					srcW,
+					srcH,
+					crop,
+					renderir.Rect{X: 0, Y: 0, W: float64(fr.W), H: float64(fr.H)},
+					pack.Frame.SpotlightFeather,
+				)
+				if proj.W > 0 && proj.H > 0 {
+					drawSpotlightOverlay(
+						p,
+						fr,
+						proj.X+proj.W/2,
+						proj.Y+proj.H/2,
+						proj.W/2,
+						proj.H/2,
+						float32(pack.Frame.SpotlightFeather),
+						float32(dimAlpha),
+					)
+				}
 			}
 		}
 
@@ -491,11 +488,75 @@ func drawSegment(
 	}
 }
 
+// ComputeCameraCrop returns the clamped source pixel rect visible at (focusX, focusY, zoom).
+func ComputeCameraCrop(srcW, srcH, focusX, focusY, zoom float64) renderir.Rect {
+	if zoom < 1.0 {
+		zoom = 1.0
+	}
+	cropW := srcW / zoom
+	cropH := srcH / zoom
+	cropX := focusX*srcW - cropW/2
+	cropY := focusY*srcH - cropH/2
+	if cropX < 0 {
+		cropX = 0
+	}
+	if cropY < 0 {
+		cropY = 0
+	}
+	if cropX+cropW > srcW {
+		cropX = srcW - cropW
+	}
+	if cropY+cropH > srcH {
+		cropY = srcH - cropH
+	}
+	return renderir.Rect{X: cropX, Y: cropY, W: cropW, H: cropH}
+}
+
+// ProjectFocusToFrame projects a normalized [0,1]x[0,1] source focus rect through
+// the exact camera crop transform into frame-local coordinates [0, frame.W]x[0, frame.H],
+// clamping to the visible window bounds and suppressing edge-feather bleed when an edge
+// is flush with the cropped frame boundary.
+func ProjectFocusToFrame(focus take.NormalizedRect, srcW, srcH float64, crop renderir.Rect, frame renderir.Rect, feather float64) renderir.Rect {
+	if crop.W <= 0 || crop.H <= 0 || frame.W <= 0 || frame.H <= 0 {
+		return renderir.Rect{}
+	}
+	x0 := (focus.X*srcW - crop.X) / crop.W * frame.W
+	x1 := ((focus.X+focus.W)*srcW - crop.X) / crop.W * frame.W
+	y0 := (focus.Y*srcH - crop.Y) / crop.H * frame.H
+	y1 := ((focus.Y+focus.H)*srcH - crop.Y) / crop.H * frame.H
+
+	// Clamp to visible frame interior
+	x0 = math.Max(0, math.Min(frame.W, x0))
+	x1 = math.Max(0, math.Min(frame.W, x1))
+	y0 = math.Max(0, math.Min(frame.H, y0))
+	y1 = math.Max(0, math.Min(frame.H, y1))
+	if x1 <= x0 || y1 <= y0 {
+		return renderir.Rect{}
+	}
+
+	// Suppress thin gray feather/radius strip when focus touches a frame border
+	const edgeSnap = 2.0
+	pad := math.Max(feather, 0) + 16.0
+	if x0 <= edgeSnap {
+		x0 -= pad
+	}
+	if x1 >= frame.W-edgeSnap {
+		x1 += pad
+	}
+	if y0 <= edgeSnap {
+		y0 -= pad
+	}
+	if y1 >= frame.H-edgeSnap {
+		y1 += pad
+	}
+	return renderir.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
 func drawSpotlightOverlay(p *ui.Painter, fr ui.Rect, cx, cy, hw, hh float64, feather, dimAlpha float32) {
-	// Render spotlight Kage shader into a transparent quarter-res ui.Canvas so
+	// Render spotlight Kage shader into a transparent half-res ui.Canvas so
 	// the focus aperture stays 100% transparent while outer pixels dim smoothly.
-	sw := max(int(fr.W/4), 16)
-	sh := max(int(fr.H/4), 16)
+	sw := max(int(math.Round(float64(fr.W)/2)), 16)
+	sh := max(int(math.Round(float64(fr.H)/2)), 16)
 	scaleX := float64(sw) / float64(fr.W)
 	scaleY := float64(sh) / float64(fr.H)
 

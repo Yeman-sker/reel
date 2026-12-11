@@ -13,14 +13,17 @@ pkg/renderir     (Quantized frame-level Timeline, rational FPS, diagnostics)
         ▼
 internal/compiler     (3-pass lowering: Anchor Resolution → Camera Solver → Override Patch)
 internal/mediadecode  (Dual-mode FrameSource: Sequential stream + RandomAccess LRU)
+internal/audio        (Pure-Go 48kHz float32 multi-track mixer, BGM ducking, soft limiter)
 internal/eval         (Deterministic EvalFrame via mygo/ui + mygo/ui/shader Kage shaders)
-internal/sink         (VideoToolbox MP4 muxer, PNG stills, preview-sheet & contact-sheet)
+internal/sink         (VideoToolbox MP4 muxer + 48kHz AAC, PNG stills, preview/contact sheets)
+internal/capture      (macOS CoreGraphics/AppKit window discovery, composite capture, telemetry)
         │
         ▼
-internal/engine       (Stateless orchestration core shared by CLI, future MCP, and Studio)
+internal/engine       (Stateless orchestration core + live SessionManager shared by CLI & MCP)
         │
         ▼
 cmd/reel              (Thin headless CLI adapter with --json receipts)
+cmd/reel-mcp          (Thin stdio JSON-RPC 2.0 MCP server over internal/engine)
 ```
 
 ## Compilation Pipeline (`internal/compiler`)
@@ -32,8 +35,10 @@ cmd/reel              (Thin headless CLI adapter with --json receipts)
    `explicit_rect > ui_bounds > cursor_cluster > full_viewport`.
 3. **Override Patch Pass**: Applies declarative `overrides[nodeID]` for clips, camera cues, and callouts. Reports `DANGLING_OVERRIDE`, `MISSING_MARKER`, `OUT_OF_BOUNDS_SLICE`, `SAFE_AREA_OVERFLOW`, and `UNKNOWN_THEME` in `diagnostics[]`.
 
-## Rendering & Decode Boundaries
+## Rendering, Audio, and Capture Boundaries
 
 - **`internal/mediadecode`**: Static images load once into `*image.RGBA`. Video takes use a persistent streaming `ffmpeg` raw RGBA pipe in `ModeSequential` (zero per-frame seek overhead during export) and a bounded LRU frame cache in `ModeRandomAccess` (sub-second `still` and `preview-sheet` evaluation).
-- **`internal/eval`**: Uses `mygo/ui` and `mygo/ui/shader` Kage fragment shaders (`stageShader` for procedural paper/studio backdrops, `spotlightShader` rendered onto a transparent `ui.Canvas` for SDF focus dimming, plus `windowFrameShader`). Analytical damped spring physics (`EvalSpring`) guarantee identical pixels for any frame index regardless of evaluation order.
-- **`internal/sink`**: Streams raw RGBA frames directly into `ffmpeg` (`h264_videotoolbox` hardware encoding on Apple Silicon) with ordered multi-worker frame evaluation when safe.
+- **`internal/eval`**: Uses `mygo/ui` and `mygo/ui/shader` Kage fragment shaders (`stageShader` for procedural paper/studio backdrops, `spotlightShader` rendered onto a transparent half-res `ui.Canvas` with exact camera crop projection `ProjectFocusToFrame` and edge-bleed suppression, plus `windowFrameShader`). Analytical damped spring physics (`EvalSpring`) guarantee identical pixels for any frame index regardless of evaluation order.
+- **`internal/audio`**: Pure-Go stereo 48kHz float32 mixer combining `bgm`, `sfx`, and `voiceover` tracks with fade-in/fade-out, attack/release envelope follower for smooth BGM ducking under voiceover, and `tanh` soft limiting above 0.88.
+- **`internal/sink`**: Streams raw RGBA frames into `ffmpeg` (`h264_videotoolbox` hardware encoding on Apple Silicon) and muxes the mixed 48kHz WAV stream as stereo 48kHz AAC.
+- **`internal/capture`**: Platform-isolated (`darwin.go` + `bundle_darwin.m` vs `other.go`). Checks `CGPreflightScreenCaptureAccess()` before capture to emit structured `PermissionError` rather than hanging, computes composite app bounds across on-screen windows, polls global pointer events at 60Hz into normalized `[0,1]×[0,1]` telemetry, and finalizes self-contained immutable `Take Bundle`s.

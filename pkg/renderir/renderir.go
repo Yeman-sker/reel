@@ -122,9 +122,12 @@ type TransitionClip struct {
 type AudioClip struct {
 	ID         string  `json:"id"`
 	Path       string  `json:"path"`
+	Role       string  `json:"role,omitempty"`
 	StartFrame int     `json:"start_frame"`
 	EndFrame   int     `json:"end_frame"`
 	GainDB     float64 `json:"gain_db"`
+	FadeInMs   int64   `json:"fade_in_ms,omitempty"`
+	FadeOutMs  int64   `json:"fade_out_ms,omitempty"`
 	Loop       bool    `json:"loop,omitempty"`
 }
 

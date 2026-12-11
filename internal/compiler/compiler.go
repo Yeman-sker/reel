@@ -432,12 +432,19 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 		if tr.DurationMs > 0 {
 			ef = sf + fps.MsToFrame(tr.DurationMs)
 		}
+		role := tr.Role
+		if role == "" {
+			role = "bgm"
+		}
 		audioMix = append(audioMix, renderir.AudioClip{
 			ID:         tr.ID,
 			Path:       p,
+			Role:       role,
 			StartFrame: sf,
 			EndFrame:   ef,
 			GainDB:     tr.GainDB,
+			FadeInMs:   tr.FadeInMs,
+			FadeOutMs:  tr.FadeOutMs,
 			Loop:       tr.Loop,
 		})
 	}
