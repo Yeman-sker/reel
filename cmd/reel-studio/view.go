@@ -5,157 +5,146 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"reel/internal/studio"
 	"reel/pkg/authoring"
 	"reel/pkg/renderir"
-	"reel/pkg/take"
 	"reel/pkg/theme"
 )
 
-var (
-	colBgApp       = ui.RGB(20, 22, 26)
-	colBgWell      = ui.RGB(14, 16, 20)
-	colBgPanel     = ui.RGB(27, 30, 36)
-	colBgStrip     = ui.RGB(23, 26, 32)
-	colBgCard      = ui.RGB(34, 38, 46)
-	colBgCardHover = ui.RGB(42, 47, 57)
-	colHairline    = ui.RGBA(255, 255, 255, 0.08)
-	colHairlineHi  = ui.RGBA(255, 255, 255, 0.14)
-	colTextPrimary = ui.RGB(236, 239, 244)
-	colTextSec     = ui.RGB(154, 164, 178)
-	colTextMuted   = ui.RGB(107, 116, 130)
-	colIce         = ui.RGB(88, 180, 232)
-	colIceSoft     = ui.RGBA(88, 180, 232, 0.16)
-	colIceBorder   = ui.RGBA(88, 180, 232, 0.45)
-	colGreen       = ui.RGB(74, 210, 149)
-	colAmber       = ui.RGB(240, 180, 76)
-	colAmberSoft   = ui.RGBA(240, 180, 76, 0.16)
-)
-
 func (a *studioApp) view(c *ui.Context) {
-	c.Root().Background(colBgApp)
-	if a.ctrl == nil {
-		a.viewWelcome(c)
-		return
+	c.Root().Background(colPearlBg)
+
+	if a.ctrl != nil {
+		if c.Root().Shortcut(0, ui.KeySpace) {
+			a.ctrl.TogglePlay()
+		}
+		if c.Root().Shortcut(0, ui.KeyM) {
+			a.ctrl.ToggleMute()
+		}
+		if c.Root().Shortcut(0, ui.KeyLeft) {
+			a.ctrl.Step(-1)
+		}
+		if c.Root().Shortcut(0, ui.KeyRight) {
+			a.ctrl.Step(1)
+		}
+		if c.Root().Shortcut(ui.Shift, ui.KeyLeft) {
+			a.ctrl.Step(-10)
+		}
+		if c.Root().Shortcut(ui.Shift, ui.KeyRight) {
+			a.ctrl.Step(10)
+		}
 	}
 
-	// Keyboard transport shortcuts: Space (play/pause), M (mute), Left/Right (±1 frame, Shift ±10)
-	if c.Root().Shortcut(0, ui.KeySpace) {
-		a.ctrl.TogglePlay()
-	}
-	if c.Root().Shortcut(0, ui.KeyM) {
-		a.ctrl.ToggleMute()
-	}
-	if c.Root().Shortcut(0, ui.KeyLeft) {
-		a.ctrl.Step(-1)
-		a.scrubValue = float64(a.ctrl.CurrentFrame)
-	}
-	if c.Root().Shortcut(0, ui.KeyRight) {
-		a.ctrl.Step(1)
-		a.scrubValue = float64(a.ctrl.CurrentFrame)
-	}
-	if c.Root().Shortcut(ui.Shift, ui.KeyLeft) {
-		a.ctrl.Step(-10)
-		a.scrubValue = float64(a.ctrl.CurrentFrame)
-	}
-	if c.Root().Shortcut(ui.Shift, ui.KeyRight) {
-		a.ctrl.Step(10)
-		a.scrubValue = float64(a.ctrl.CurrentFrame)
-	}
-
-	ui.Column(c).Fill().Children(func() {
-		a.viewTopBar(c)
-		ui.Box(c).Height(1).FillWidth().Background(colHairline)
-
-		ui.Row(c).Grow(1).FillWidth().Children(func() {
-			a.viewViewportColumn(c)
-			ui.Box(c).Width(1).FillHeight().Background(colHairline)
-			a.viewInspector(c)
+	ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+		drawPearlBackdrop(p, r)
+	}).Children(func() {
+		if a.ctrl == nil {
+			a.viewWelcome(c)
+			return
+		}
+		ui.Column(c).Fill().Padding(10, 22, 18, 22).Gap(14).Children(func() {
+			a.viewTopBar(c)
+			ui.Row(c).Grow(1).FillWidth().Gap(22).Children(func() {
+				a.viewViewportColumn(c)
+				a.viewInspectorIsland(c)
+			})
+			a.viewFilmstripTimeline(c)
 		})
-
-		ui.Box(c).Height(1).FillWidth().Background(colHairline)
-		a.viewSemanticTrack(c)
 	})
 }
 
 func (a *studioApp) viewTopBar(c *ui.Context) {
-	tl := a.ctrl.Timeline
+	diagCount := len(a.ctrl.Diagnostics)
+	statusDot := colStatusGreen
+	if diagCount > 0 {
+		statusDot = colStatusAmber
+	}
+
 	ui.Row(c).
-		Height(48).
+		Height(42).
 		FillWidth().
-		Background(colBgPanel).
-		Padding(0, 16, 0, 84). // inset for macOS traffic lights
+		Padding(0, 0, 0, 68). // clear macOS traffic lights
 		AlignItems(ui.Center).
-		Gap(12).
+		Gap(10).
 		Children(func() {
-			// Brand + Project title
-			ui.Box(c).Size(8, 8).Radius(4).Background(colIce)
-			ui.Text(c, "REEL STUDIO").FontSize(12).FontWeight(700).TextColor(colTextSec)
-			ui.Text(c, "/").FontSize(12).TextColor(colTextMuted)
-			title := a.ctrl.Project.Title
-			if title == "" {
-				title = a.ctrl.Project.ID
-			}
-			ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(colTextPrimary)
-
-			if tl != nil {
-				meta := fmt.Sprintf("%dx%d · %.0ffps", tl.Width, tl.Height, tl.FPS.FPS())
-				ui.Box(c).Padding(3, 8).Radius(6).Background(colBgCard).Border(1, colHairline).Children(func() {
-					ui.Text(c, meta).FontSize(11).TextColor(colTextSec)
-				})
-			}
-
-			// Live diagnostics badge
-			diagCount := len(a.ctrl.Diagnostics)
-			diagDot := colGreen
-			diagBg := colBgCard
-			diagLabel := "0 diagnostics"
-			if diagCount > 0 {
-				diagDot = colAmber
-				diagBg = colAmberSoft
-				diagLabel = fmt.Sprintf("%d diagnostics", diagCount)
-			}
-			diagBtn := ui.Row(c.Key("diag-toggle")).
-				Padding(4, 9).
-				Radius(6).
-				Background(diagBg).
-				Border(1, colHairline).
+			// Frosted pearl brand pill with subtle status dot
+			brandPill := ui.Row(c.Key("brand-pill")).
+				Height(34).
+				Padding(0, 14).
 				AlignItems(ui.Center).
-				Gap(6).
+				Gap(8).
 				Cursor(ui.CursorPointer).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					drawGlassIsland(p, r, r.H/2)
+				}).
 				Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(diagDot)
-					ui.Text(c, diagLabel).FontSize(11).FontWeight(500).TextColor(colTextPrimary)
+					ui.Box(c).Size(7, 7).Radius(3.5).Background(statusDot)
+					ui.Text(c, "Reel Studio").FontSize(13).FontWeight(600).TextColor(colInkPrimary)
+					if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
+						ui.Text(c, "·").FontSize(12).TextColor(colInkMuted)
+						ui.Text(c, a.ctrl.Project.Title).FontSize(12).TextColor(colInkSecondary)
+					}
 				})
-			if diagBtn.Clicked() {
+			if brandPill.Clicked() {
 				a.ctrl.ShowDiagnostics = !a.ctrl.ShowDiagnostics
 			}
 
 			ui.Spacer(c)
 
-			// Export status indicator (non-blocking)
 			if a.ctrl.ExportStatus != "" {
-				ui.Text(c, a.ctrl.ExportStatus).FontSize(11).TextColor(colIce)
+				ui.Box(c).Padding(5, 12).Radius(14).Background(colGlassSurface).Border(1, colGlassRim).Children(func() {
+					ui.Text(c, a.ctrl.ExportStatus).FontSize(11).FontWeight(500).TextColor(colInkSecondary)
+				})
 			}
 
-			// 3 one-click export actions
+			// Ghost frosted icon buttons: Export Still & Preview Sheet
 			outBase := filepath.Dir(a.ctrl.ProjectPath)
-			if a.pillButton(c.Key("btn-still"), "Export Still", false).Clicked() {
+			stillBtn := a.glassIconBtn(c.Key("top-still"), 36, 34, func(p *ui.Painter, r ui.Rect) {
+				drawIconStill(p, r, colInkPrimary)
+			})
+			if stillBtn.Clicked() {
 				dst := filepath.Join(outBase, fmt.Sprintf("still-f%d.png", a.ctrl.CurrentFrame))
 				_ = a.ctrl.ExportStill(context.Background(), dst)
 			}
-			if a.pillButton(c.Key("btn-sheet"), "Preview Sheet", false).Clicked() {
+
+			sheetBtn := a.glassIconBtn(c.Key("top-sheet"), 36, 34, func(p *ui.Painter, r ui.Rect) {
+				drawIconGrid(p, r, colInkPrimary)
+			})
+			if sheetBtn.Clicked() {
 				dst := filepath.Join(outBase, "preview-sheet.png")
 				_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
 			}
-			mp4Label := "Export MP4"
+
+			// Primary smoked charcoal glass Export pill
+			exportLabel := "Export"
 			if a.ctrl.Exporting {
-				mp4Label = fmt.Sprintf("Rendering %.0f%%", a.ctrl.ExportProgress*100)
+				exportLabel = fmt.Sprintf("%.0f%%", a.ctrl.ExportProgress*100)
 			}
-			if a.pillButton(c.Key("btn-mp4"), mp4Label, true).Clicked() && !a.ctrl.Exporting {
+			expBtn := ui.Row(c.Key("top-export")).
+				Height(34).
+				Padding(0, 16, 0, 12).
+				AlignItems(ui.Center).
+				Gap(7).
+				Cursor(ui.CursorPointer).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					rad := r.H / 2
+					p.Shadow(r, rad, 0, 8, 22, 0, ui.RGBA(24, 28, 38, 0.22))
+					p.Fill(r, colCharcoal, rad)
+					p.Stroke(r, ui.RGBA(0, 0, 0, 0.25), rad, 1)
+					inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
+					p.Stroke(inner, colCharcoalTop, max(rad-1, 0), 1)
+				}).
+				Children(func() {
+					ui.Box(c).Size(16, 16).Draw(func(p *ui.Painter, r ui.Rect) {
+						drawIconExport(p, r, colGlassSolid)
+					})
+					ui.Text(c, exportLabel).FontSize(13).FontWeight(600).TextColor(colGlassSolid)
+				})
+			if expBtn.Clicked() && !a.ctrl.Exporting {
 				dst := filepath.Join(outBase, a.ctrl.Project.ID+".mp4")
 				a.ctrl.ExportMP4Async(dst, func() {
 					if a.win != nil {
@@ -172,372 +161,332 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 	guideRect, hasGuide := a.ctrl.ActiveFocusGuideStageRect()
 	_, activeCam, hasCam := a.ctrl.SelectedCameraKeyframe()
 
-	ui.Column(c).Grow(1).FillHeight().Background(colBgWell).Children(func() {
-		// Main preview viewport (supports direct mouse drag & 4-corner resize on Focus Guide)
-		ui.Box(c).Grow(1).FillWidth().Padding(18, 22, 12, 22).Children(func() {
-			vp := ui.Box(c.Key("viewport-canvas")).Fill()
-			if hasGuide && hasCam {
-				if px, py, ok := vp.PointerPosition(); ok {
-					pressed := vp.Pressed()
-					vt, vtOK := a.ctrl.ActiveViewportTransform(a.lastDstRect)
-					if a.ctrl.DragActive {
-						if vtOK {
-							if nx, ny, nOK := studio.ViewportToSourceNormalized(float64(px), float64(py), vt); nOK {
-								a.ctrl.UpdateFocusDrag(nx, ny)
-							}
-						}
-						if !pressed {
-							_ = a.ctrl.EndFocusDrag()
-						}
-					} else {
-						hit := studio.HitTestFocusHandle(float64(px), float64(py), a.lastGuideRect, 14)
-						a.hoverHandle = hit
-						if pressed && !a.wasPressed && hit != studio.HandleNone && vtOK {
-							if nx, ny, nOK := studio.ViewportToSourceNormalized(float64(px), float64(py), vt); nOK {
-								a.ctrl.BeginFocusDrag(hit, nx, ny)
-							}
+	ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(14).Children(func() {
+		// Floating optical viewport (no heavy dark chrome box)
+		vp := ui.Box(c.Key("viewport-canvas")).Grow(1).FillWidth()
+		if hasGuide && hasCam {
+			if px, py, ok := vp.PointerPosition(); ok {
+				pressed := vp.Pressed()
+				vt, vtOK := a.ctrl.ActiveViewportTransform(a.lastDstRect)
+				if a.ctrl.DragActive {
+					if vtOK {
+						if nx, ny, nOK := studio.ViewportToSourceNormalized(float64(px), float64(py), vt); nOK {
+							a.ctrl.UpdateFocusDrag(nx, ny)
 						}
 					}
-					a.wasPressed = pressed
-					if a.ctrl.DragActive || a.hoverHandle != studio.HandleNone {
-						vp.Cursor(ui.CursorPointer)
+					if !pressed {
+						_ = a.ctrl.EndFocusDrag()
 					}
-				} else if a.ctrl.DragActive && !vp.Pressed() {
-					_ = a.ctrl.EndFocusDrag()
-					a.wasPressed = false
-				}
-			}
-
-			vp.Draw(func(p *ui.Painter, r ui.Rect) {
-				if bm == nil || tl == nil || tl.Width <= 0 || tl.Height <= 0 {
-					return
-				}
-				// Fit stage rect cleanly inside viewport well
-				stageAspect := float32(tl.Width) / float32(tl.Height)
-				wellAspect := r.W / max(r.H, 1)
-				var dst ui.Rect
-				if stageAspect > wellAspect {
-					dst.W = r.W
-					dst.H = dst.W / stageAspect
 				} else {
-					dst.H = r.H
-					dst.W = dst.H * stageAspect
-				}
-				dst.X = r.X + (r.W-dst.W)/2
-				dst.Y = r.Y + (r.H-dst.H)/2
-				a.lastDstRect = renderir.Rect{X: float64(dst.X), Y: float64(dst.Y), W: float64(dst.W), H: float64(dst.H)}
-
-				p.Shadow(dst, 10, 0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.55))
-				p.Clip(dst, 10, func() {
-					p.Image(bm, dst, ui.FillBox)
-
-					// Interactive focus guide overlay when a Camera Cue is selected
-					if hasGuide && hasCam {
-						sx := dst.W / float32(tl.Width)
-						sy := dst.H / float32(tl.Height)
-						gr := ui.Rect{
-							X: dst.X + float32(guideRect.X)*sx,
-							Y: dst.Y + float32(guideRect.Y)*sy,
-							W: float32(guideRect.W) * sx,
-							H: float32(guideRect.H) * sy,
+					hit := studio.HitTestFocusHandle(float64(px), float64(py), a.lastGuideRect, 14)
+					a.hoverHandle = hit
+					if pressed && !a.wasPressed && hit != studio.HandleNone && vtOK {
+						if nx, ny, nOK := studio.ViewportToSourceNormalized(float64(px), float64(py), vt); nOK {
+							a.ctrl.BeginFocusDrag(hit, nx, ny)
 						}
-						a.lastGuideRect = renderir.Rect{X: float64(gr.X), Y: float64(gr.Y), W: float64(gr.W), H: float64(gr.H)}
-
-						if a.ctrl.DragActive || a.hoverHandle == studio.HandleMove {
-							p.Fill(gr, ui.RGBA(88, 180, 232, 0.08), 6)
-						}
-						p.Stroke(gr, ui.RGBA(88, 180, 232, 0.90), 6, 1.5)
-						drawCornerBrackets(p, gr, 14, colIce)
-						drawCornerHandles(p, gr, a.hoverHandle, a.ctrl.DragHandle)
-
-						curFocus := activeCam.FocusRect
-						if a.ctrl.DragActive {
-							curFocus = a.ctrl.DragPreviewRect
-						}
-						fcx, fcy := curFocus.Center()
-						tag := fmt.Sprintf("FOCUS  %s  ·  %.2fx  ·  (%.2f, %.2f)", activeCam.ID, activeCam.Zoom, fcx, fcy)
-						tw, th := p.MeasureText(340, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colTextPrimary})
-						tx := gr.X + 10
-						ty := gr.Y + 10
-						if tx+tw+16 > dst.X+dst.W {
-							tx = dst.X + dst.W - tw - 20
-						}
-						p.Fill(ui.Rect{X: tx, Y: ty, W: tw + 14, H: th + 8}, ui.RGBA(14, 18, 26, 0.86), 5)
-						p.Stroke(ui.Rect{X: tx, Y: ty, W: tw + 14, H: th + 8}, colIceBorder, 5, 1)
-						p.RichText(tx+7, ty+4, tw+4, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colIce})
-					} else {
-						a.lastGuideRect = renderir.Rect{}
 					}
-				})
-				p.Stroke(dst, colHairlineHi, 10, 1)
+				}
+				a.wasPressed = pressed
+				if a.ctrl.DragActive || a.hoverHandle != studio.HandleNone {
+					vp.Cursor(ui.CursorPointer)
+				}
+			} else if a.ctrl.DragActive && !vp.Pressed() {
+				_ = a.ctrl.EndFocusDrag()
+				a.wasPressed = false
+			}
+		}
+
+		vp.Draw(func(p *ui.Painter, r ui.Rect) {
+			if bm == nil || tl == nil || tl.Width <= 0 || tl.Height <= 0 {
+				return
+			}
+			stageAspect := float32(tl.Width) / float32(tl.Height)
+			wellAspect := r.W / max(r.H, 1)
+			var dst ui.Rect
+			if stageAspect > wellAspect {
+				dst.W = r.W
+				dst.H = dst.W / stageAspect
+			} else {
+				dst.H = r.H
+				dst.W = dst.H * stageAspect
+			}
+			dst.X = r.X + (r.W-dst.W)/2
+			dst.Y = r.Y + (r.H-dst.H)/2
+			a.lastDstRect = renderir.Rect{X: float64(dst.X), Y: float64(dst.Y), W: float64(dst.W), H: float64(dst.H)}
+
+			const vpRadius = float32(16)
+			p.Shadow(dst, vpRadius, 0, 20, 46, 0, colShadowViewport)
+			p.Shadow(dst, vpRadius, 0, 4, 12, 0, colShadowContact)
+			p.Clip(dst, vpRadius, func() {
+				p.Image(bm, dst, ui.FillBox)
+
+				// Refined optical viewfinder L-brackets (zero permanent debug text banner!)
+				if hasGuide && hasCam {
+					sx := dst.W / float32(tl.Width)
+					sy := dst.H / float32(tl.Height)
+					gr := ui.Rect{
+						X: dst.X + float32(guideRect.X)*sx,
+						Y: dst.Y + float32(guideRect.Y)*sy,
+						W: float32(guideRect.W) * sx,
+						H: float32(guideRect.H) * sy,
+					}
+					a.lastGuideRect = renderir.Rect{X: float64(gr.X), Y: float64(gr.Y), W: float64(gr.W), H: float64(gr.H)}
+
+					// Delicate optical frame hairline + warm champagne-gold L-brackets
+					p.Stroke(gr, ui.RGBA(255, 255, 255, 0.55), 8, 1.0)
+					drawCornerBracketsThin(p, gr, 22, 2.2, colChampagne)
+
+					// Subtle pearl corner grips only when hovered or dragging
+					if a.ctrl.DragActive || a.hoverHandle != studio.HandleNone {
+						drawPearlCornerGrips(p, gr, a.hoverHandle, a.ctrl.DragHandle)
+					}
+
+					// Tiny frosted micro-pill ONLY while actively dragging
+					if a.ctrl.DragActive {
+						fcx, fcy := a.ctrl.DragPreviewRect.Center()
+						tag := fmt.Sprintf("%.2f× · %.2f, %.2f", activeCam.Zoom, fcx, fcy)
+						tw, th := p.MeasureText(200, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colInkPrimary})
+						tx := gr.X + (gr.W-tw-16)/2
+						ty := gr.Y + 12
+						pill := ui.Rect{X: tx, Y: ty, W: tw + 16, H: th + 8}
+						p.Fill(pill, colGlassCard, pill.H/2)
+						p.Stroke(pill, colChampagne, pill.H/2, 1)
+						p.RichText(tx+8, ty+4, tw+4, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colInkPrimary})
+					}
+				} else {
+					a.lastGuideRect = renderir.Rect{}
+				}
 			})
+			p.Stroke(dst, ui.RGBA(255, 255, 255, 0.72), vpRadius, 1)
 		})
 
-		// Compact bottom transport bar
-		ui.Box(c).Height(1).FillWidth().Background(colHairline)
-		ui.Row(c).
-			Height(48).
-			FillWidth().
-			Background(colBgPanel).
-			Padding(0, 18).
-			AlignItems(ui.Center).
-			Gap(10).
-			Children(func() {
-				playLabel := "Play"
-				if a.ctrl.Playing {
-					playLabel = "Pause"
-				}
-				if a.pillButton(c.Key("tr-play"), playLabel, a.ctrl.Playing).Clicked() {
-					a.ctrl.TogglePlay()
-				}
-				if a.pillButton(c.Key("tr-prev"), "◀", false).Clicked() {
-					a.ctrl.Step(-1)
-					a.scrubValue = float64(a.ctrl.CurrentFrame)
-				}
-				if a.pillButton(c.Key("tr-next"), "▶", false).Clicked() {
-					a.ctrl.Step(1)
-					a.scrubValue = float64(a.ctrl.CurrentFrame)
-				}
-
-				totalFrames := 1
-				if tl != nil && tl.TotalFrames > 0 {
-					totalFrames = tl.TotalFrames
-				}
-				tc := fmt.Sprintf("%s / %s  ·  f%d",
-					a.ctrl.FormatTimecode(a.ctrl.CurrentFrame),
-					a.ctrl.FormatTimecode(totalFrames-1),
-					a.ctrl.CurrentFrame,
-				)
-				ui.Text(c, tc).FontSize(12).FontWeight(500).TextColor(colTextSec)
-
-				// Interactive scrub slider
-				a.scrubValue = float64(a.ctrl.CurrentFrame)
-				slider := ui.Slider(c.Key("scrub"), &a.scrubValue, 0, float64(max(totalFrames-1, 1))).Grow(1)
-				if slider.Changed() {
-					a.ctrl.Seek(int(math.Round(a.scrubValue)))
-				}
-
-				// Mute toggle (shortcut M)
-				muteLabel := "Audio On"
-				if a.ctrl.Muted {
-					muteLabel = "Muted"
-				}
-				if a.pillButton(c.Key("tr-mute"), muteLabel, !a.ctrl.Muted).Clicked() {
-					a.ctrl.ToggleMute()
-				}
-
-				// Focus guide toggle
-				if a.pillButton(c.Key("tr-guide"), "Focus Guide", a.ctrl.ShowFocusOverlay).Clicked() {
-					a.ctrl.ShowFocusOverlay = !a.ctrl.ShowFocusOverlay
-				}
-			})
+		// Centered floating frosted pearl transport pill
+		a.viewTransportPill(c)
 	})
 }
 
-func (a *studioApp) viewInspector(c *ui.Context) {
-	ui.Column(c).
-		Width(320).
-		FillHeight().
-		Background(colBgPanel).
-		Padding(10, 14).
-		Gap(8).
-		Children(func() {
-			// 1. Project-level quick switches
-			ui.Text(c, "PROJECT").FontSize(11).FontWeight(700).TextColor(colTextMuted)
+func (a *studioApp) viewTransportPill(c *ui.Context) {
+	tc := a.ctrl.FormatTimecode(a.ctrl.CurrentFrame) // "00:03.67"
+	tcMain, tcFrac := tc, ""
+	if dot := strings.IndexByte(tc, '.'); dot >= 0 {
+		tcMain = tc[:dot]
+		tcFrac = tc[dot:]
+	}
 
-			ui.Column(c).Gap(6).FillWidth().Children(func() {
-				ui.Text(c, "Theme Pack").FontSize(12).FontWeight(500).TextColor(colTextSec)
-				ui.Row(c).Gap(6).FillWidth().Children(func() {
+	ui.Row(c.Key("transport-pill")).
+		Height(46).
+		Padding(0, 18).
+		AlignItems(ui.Center).
+		Gap(10).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			drawGlassIsland(p, r, r.H/2)
+		}).
+		Children(func() {
+			if a.transportIconBtn(c.Key("tr-prev"), false, func(p *ui.Painter, r ui.Rect) {
+				drawIconStepPrev(p, r, colInkPrimary)
+			}).Clicked() {
+				a.ctrl.Step(-1)
+			}
+
+			playBtn := ui.Box(c.Key("tr-play")).Size(34, 34).Cursor(ui.CursorPointer).Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(r, colGlassRecessed, 17)
+				if a.ctrl.Playing {
+					drawIconPause(p, r, colInkPrimary)
+				} else {
+					drawIconPlay(p, r, colInkPrimary)
+				}
+			})
+			if playBtn.Clicked() {
+				a.ctrl.TogglePlay()
+			}
+
+			if a.transportIconBtn(c.Key("tr-next"), false, func(p *ui.Painter, r ui.Rect) {
+				drawIconStepNext(p, r, colInkPrimary)
+			}).Clicked() {
+				a.ctrl.Step(1)
+			}
+
+			// Crisp split-tone monospace timecode (00:03 in primary ink, .67 in muted pearl gray)
+			ui.Row(c).Padding(0, 6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, tcMain).FontSize(17).FontWeight(500).TextColor(colInkPrimary)
+				ui.Text(c, tcFrac).FontSize(17).FontWeight(400).TextColor(colInkMuted)
+			})
+
+			ui.Box(c).Size(1, 18).Background(colHairlineLight)
+
+			if a.transportIconBtn(c.Key("tr-mute"), a.ctrl.Muted, func(p *ui.Painter, r ui.Rect) {
+				col := colInkPrimary
+				if a.ctrl.Muted {
+					col = colInkMuted
+				}
+				drawIconVolume(p, r, a.ctrl.Muted, col)
+			}).Clicked() {
+				a.ctrl.ToggleMute()
+			}
+
+			if a.transportIconBtn(c.Key("tr-guide"), a.ctrl.ShowFocusOverlay, func(p *ui.Painter, r ui.Rect) {
+				col := colInkPrimary
+				if !a.ctrl.ShowFocusOverlay {
+					col = colInkMuted
+				}
+				drawIconViewfinder(p, r, a.ctrl.ShowFocusOverlay, col)
+			}).Clicked() {
+				a.ctrl.ShowFocusOverlay = !a.ctrl.ShowFocusOverlay
+			}
+		})
+}
+
+func (a *studioApp) viewInspectorIsland(c *ui.Context) {
+	node, hasNode := a.ctrl.SelectedNode()
+	headerTitle := "Inspector"
+	if hasNode {
+		headerTitle = friendlyNodeName(node.ID)
+	}
+	hasOv := hasNode && a.ctrl.HasOverride(node.ID)
+
+	ui.Column(c.Key("inspector-island")).
+		Width(316).
+		FillHeight().
+		Padding(22, 22).
+		Gap(18).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			drawGlassIsland(p, r, 22)
+		}).
+		Children(func() {
+			// Header: Node title + subtle Reset or sliders emblem
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, headerTitle).FontSize(18).FontWeight(600).TextColor(colInkPrimary)
+				ui.Spacer(c)
+				if hasOv {
+					resetBtn := ui.Row(c.Key("btn-reset")).
+						Padding(4, 9).
+						Radius(12).
+						Background(colChampagneSoft).
+						AlignItems(ui.Center).
+						Gap(5).
+						Cursor(ui.CursorPointer).
+						Children(func() {
+							ui.Box(c).Size(13, 13).Draw(func(p *ui.Painter, r ui.Rect) {
+								drawIconReset(p, r, colInkPrimary)
+							})
+							ui.Text(c, "Reset").FontSize(11).FontWeight(600).TextColor(colInkPrimary)
+						})
+					if resetBtn.Clicked() {
+						_ = a.ctrl.ResetOverride(node.ID)
+					}
+				} else {
+					ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) {
+						drawIconSliders(p, r, colInkSecondary)
+					})
+				}
+			})
+
+			// Background Style (Theme Pack)
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				ui.Text(c, "Background Style").FontSize(13).FontWeight(500).TextColor(colInkPrimary)
+				ui.Row(c).FillWidth().Padding(3).Radius(15).Background(colGlassRecessed).Gap(3).Children(func() {
 					curTheme := a.ctrl.Project.Theme
 					if curTheme == "" {
 						curTheme = theme.DefaultID
 					}
-					if a.segButton(c.Key("th-kyoto"), "Kyoto Paper", curTheme == theme.KyotoID).Grow(1).Clicked() {
+					if a.pearlSegItem(c.Key("th-kyoto"), "Kyoto Paper", curTheme == theme.KyotoID).Clicked() {
 						_ = a.ctrl.SetTheme(theme.KyotoID)
 					}
-					if a.segButton(c.Key("th-dark"), "Studio Dark", curTheme == theme.StudioID).Grow(1).Clicked() {
+					if a.pearlSegItem(c.Key("th-dark"), "Studio Dark", curTheme == theme.StudioID).Clicked() {
 						_ = a.ctrl.SetTheme(theme.StudioID)
 					}
 				})
+			})
 
-				ui.Text(c, "Aspect Ratio").FontSize(12).FontWeight(500).TextColor(colTextSec)
-				ui.Row(c).Gap(6).FillWidth().Children(func() {
+			// Aspect Ratio
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				ui.Text(c, "Aspect Ratio").FontSize(13).FontWeight(500).TextColor(colInkPrimary)
+				ui.Row(c).FillWidth().Padding(3).Radius(15).Background(colGlassRecessed).Gap(3).Children(func() {
 					curAspect := a.ctrl.Project.Output.Aspect
 					if curAspect == "" {
 						curAspect = authoring.Aspect16x9
 					}
 					for _, asp := range []authoring.AspectRatio{authoring.Aspect16x9, authoring.Aspect9x16, authoring.Aspect1x1} {
-						if a.segButton(c.Key("asp-"+string(asp)), string(asp), curAspect == asp).Grow(1).Clicked() {
+						if a.pearlSegItem(c.Key("asp-"+string(asp)), string(asp), curAspect == asp).Clicked() {
 							_ = a.ctrl.SetAspect(asp)
 						}
 					}
 				})
 			})
 
-			// Optional diagnostics drawer
+			ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
+
+			// Precision Sliders (Zoom / Spotlight / Timing, or Scale / Timing)
+			if hasNode {
+				ov := a.ctrl.OverrideFor(node.ID)
+				if _, cam, isCam := a.ctrl.SelectedCameraKeyframe(); isCam {
+					a.precisionSlider(c, "zoom-"+node.ID, "Zoom", fmt.Sprintf("%.2f×", cam.Zoom),
+						cam.Zoom, 1.0, 2.2, false,
+						func(v float64) {
+							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
+								z := round2(v)
+								o.Zoom = &z
+							})
+						},
+					)
+					a.precisionSlider(c, "spot-"+node.ID, "Spotlight", fmt.Sprintf("%.0f%%", cam.Spotlight*100),
+						cam.Spotlight, 0.0, 1.0, true,
+						func(v float64) {
+							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
+								s := round2(v)
+								o.Spotlight = &s
+							})
+						},
+					)
+				} else if node.Kind == string(renderir.ClipSegment) {
+					curScale := 1.0
+					if ov.Scale != nil && *ov.Scale > 0 {
+						curScale = *ov.Scale
+					}
+					a.precisionSlider(c, "scale-"+node.ID, "Scale", fmt.Sprintf("%.2f×", curScale),
+						curScale, 0.7, 1.2, true,
+						func(v float64) {
+							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
+								s := round2(v)
+								o.Scale = &s
+							})
+						},
+					)
+				}
+
+				var startDelta int64
+				if ov.StartDeltaMs != nil {
+					startDelta = *ov.StartDeltaMs
+				}
+				a.precisionSlider(c, "timing-"+node.ID, "Timing", fmt.Sprintf("%+dms", startDelta),
+					float64(startDelta), -1000, 1000, false,
+					func(v float64) {
+						snapped := int64(math.Round(v/50.0)) * 50
+						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
+							o.StartDeltaMs = &snapped
+						})
+					},
+				)
+			}
+
+			// Optional subtle diagnostics sheet if toggled from brand pill
 			if a.ctrl.ShowDiagnostics {
-				ui.Column(c).Padding(10).Radius(8).Background(colBgCard).Border(1, colHairline).Gap(6).FillWidth().Children(func() {
-					ui.Text(c, "DIAGNOSTICS").FontSize(10).FontWeight(700).TextColor(colTextMuted)
+				ui.Column(c).FillWidth().Padding(10, 12).Radius(12).Background(colGlassRecessed).Gap(4).Children(func() {
 					if len(a.ctrl.Diagnostics) == 0 {
-						ui.Text(c, "No compiler warnings or errors.").FontSize(12).TextColor(colGreen)
+						ui.Text(c, "All checks clean").FontSize(11).TextColor(colStatusGreen)
 					} else {
 						for i, d := range a.ctrl.Diagnostics {
-							msg := fmt.Sprintf("[%s] %s: %s", d.Code, d.NodeID, d.Message)
-							ui.Text(c.Key(fmt.Sprintf("diag-%d", i)), msg).FontSize(11).TextColor(colAmber)
+							ui.Text(c.Key(fmt.Sprintf("diag-%d", i)), fmt.Sprintf("%s: %s", d.Code, d.Message)).FontSize(11).TextColor(colStatusAmber)
 						}
 					}
 				})
 			}
-
-			ui.Box(c).Height(1).FillWidth().Background(colHairline)
-
-			// 2. Selected Node Declarative Override Inspector
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "NODE OVERRIDE").FontSize(11).FontWeight(700).TextColor(colTextMuted)
-				ui.Spacer(c)
-				if a.ctrl.HasOverride(a.ctrl.SelectedNodeID) {
-					ui.Box(c).Padding(2, 6).Radius(4).Background(colIceSoft).Border(1, colIceBorder).Children(func() {
-						ui.Text(c, "OVERRIDDEN").FontSize(10).FontWeight(700).TextColor(colIce)
-					})
-				}
-			})
-
-			node, ok := a.ctrl.SelectedNode()
-			if !ok {
-				ui.Text(c, "Select a clip or cue in the semantic track below.").FontSize(12).TextColor(colTextMuted)
-				return
-			}
-
-			ui.Column(c).Padding(10, 12).Radius(8).Background(colBgCard).Border(1, colHairline).Gap(4).FillWidth().Children(func() {
-				ui.Text(c, node.ID).FontSize(13).FontWeight(600).TextColor(colTextPrimary)
-				ui.Text(c, fmt.Sprintf("%s  ·  f%d–f%d", node.Kind, node.StartFrame, node.EndFrame)).FontSize(11).TextColor(colTextSec)
-			})
-
-			ov := a.ctrl.OverrideFor(node.ID)
-
-			// Camera Cue controls (Zoom, Spotlight, FocusRect)
-			if _, cam, isCam := a.ctrl.SelectedCameraKeyframe(); isCam {
-				a.stepperRow(c, "zoom", "Camera Zoom", fmt.Sprintf("%.2fx", cam.Zoom),
-					func() {
-						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-							z := round2(max(cam.Zoom-0.05, 1.0))
-							o.Zoom = &z
-						})
-					},
-					func() {
-						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-							z := round2(min(cam.Zoom+0.05, 2.5))
-							o.Zoom = &z
-						})
-					},
-				)
-
-				a.stepperRow(c, "spot", "Spotlight Dim", fmt.Sprintf("%.2f", cam.Spotlight),
-					func() {
-						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-							s := round2(max(cam.Spotlight-0.10, 0.0))
-							o.Spotlight = &s
-						})
-					},
-					func() {
-						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-							s := round2(min(cam.Spotlight+0.10, 1.0))
-							o.Spotlight = &s
-						})
-					},
-				)
-
-				fr := cam.FocusRect
-				cx, cy := fr.Center()
-				a.stepperRow(c, "fx", "Focus Center X", fmt.Sprintf("%.2f", cx),
-					func() { a.nudgeFocus(node.ID, fr, -0.02, 0, 0, 0) },
-					func() { a.nudgeFocus(node.ID, fr, +0.02, 0, 0, 0) },
-				)
-				a.stepperRow(c, "fy", "Focus Center Y", fmt.Sprintf("%.2f", cy),
-					func() { a.nudgeFocus(node.ID, fr, 0, -0.02, 0, 0) },
-					func() { a.nudgeFocus(node.ID, fr, 0, +0.02, 0, 0) },
-				)
-				a.stepperRow(c, "fw", "Focus Width", fmt.Sprintf("%.2f", fr.W),
-					func() { a.nudgeFocus(node.ID, fr, 0, 0, -0.02, 0) },
-					func() { a.nudgeFocus(node.ID, fr, 0, 0, +0.02, 0) },
-				)
-				a.stepperRow(c, "fh", "Focus Height", fmt.Sprintf("%.2f", fr.H),
-					func() { a.nudgeFocus(node.ID, fr, 0, 0, 0, -0.02) },
-					func() { a.nudgeFocus(node.ID, fr, 0, 0, 0, +0.02) },
-				)
-			}
-
-			// Segment Scale control
-			if node.Kind == string(renderir.ClipSegment) {
-				curScale := 1.0
-				if ov.Scale != nil && *ov.Scale > 0 {
-					curScale = *ov.Scale
-				}
-				a.stepperRow(c, "scale", "Frame Scale", fmt.Sprintf("%.2fx", curScale),
-					func() {
-						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-							s := round2(max(curScale-0.05, 0.6))
-							o.Scale = &s
-						})
-					},
-					func() {
-						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-							s := round2(min(curScale+0.05, 1.25))
-							o.Scale = &s
-						})
-					},
-				)
-			}
-
-			// Timing delta controls (StartDeltaMs / EndDeltaMs)
-			var startDelta, endDelta int64
-			if ov.StartDeltaMs != nil {
-				startDelta = *ov.StartDeltaMs
-			}
-			if ov.EndDeltaMs != nil {
-				endDelta = *ov.EndDeltaMs
-			}
-			a.stepperRow(c, "start-delta", "Start Offset", fmt.Sprintf("%+dms", startDelta),
-				func() {
-					_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-						v := startDelta - 100
-						o.StartDeltaMs = &v
-					})
-				},
-				func() {
-					_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-						v := startDelta + 100
-						o.StartDeltaMs = &v
-					})
-				},
-			)
-			a.stepperRow(c, "end-delta", "End Offset", fmt.Sprintf("%+dms", endDelta),
-				func() {
-					_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-						v := endDelta - 100
-						o.EndDeltaMs = &v
-					})
-				},
-				func() {
-					_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
-						v := endDelta + 100
-						o.EndDeltaMs = &v
-					})
-				},
-			)
-
-			// Reset Override button
-			if a.segButton(c.Key("btn-reset-ov"), "Reset Override", a.ctrl.HasOverride(node.ID)).FillWidth().Clicked() {
-				_ = a.ctrl.ResetOverride(node.ID)
-			}
-
-			ui.Text(c, "All edits write declaratively to project.reel.json overrides and recompile.").FontSize(11).TextColor(colTextMuted)
 		})
 }
 
-func (a *studioApp) viewSemanticTrack(c *ui.Context) {
+func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 	tl := a.ctrl.Timeline
-	if tl == nil {
+	if tl == nil || tl.TotalFrames <= 0 {
 		return
 	}
 	nodes := a.ctrl.Nodes()
@@ -550,201 +499,301 @@ func (a *studioApp) viewSemanticTrack(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c).
-		Height(164).
-		FillWidth().
-		Background(colBgStrip).
-		Padding(10, 16).
-		Gap(10).
-		Children(func() {
-			// Header
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, "SEMANTIC TRACK").FontSize(11).FontWeight(700).TextColor(colTextMuted)
-				ui.Text(c, fmt.Sprintf("%d clips · %d cues · %d transitions", len(clips), len(cues), len(tl.Transitions))).FontSize(11).TextColor(colTextSec)
-				ui.Spacer(c)
-				ui.Text(c, "Space Play · ←/→ Step · Click node to jump").FontSize(11).TextColor(colTextMuted)
-			})
+	// Pre-warm thumbnail bitmaps for every clip card
+	thumbs := make(map[string]*ui.Bitmap, len(clips))
+	for _, cl := range clips {
+		thumbs[cl.ID] = a.clipThumbBitmap(cl.ID, cl.Anchor)
+	}
 
-			// Track Row 1: Proportional Clip Blocks
-			ui.Row(c).Height(52).FillWidth().Gap(6).Children(func() {
-				for _, cl := range clips {
-					dur := max(cl.EndFrame-cl.StartFrame, 1)
-					selected := cl.ID == a.ctrl.SelectedNodeID
-					bg := colBgCard
-					border := colHairline
-					titleCol := colTextPrimary
-					if selected {
-						bg = colIceSoft
-						border = colIceBorder
-						titleCol = colIce
-					}
-					el := ui.Column(c.Key("clip-"+cl.ID)).
-						Grow(float32(dur)).
-						FillHeight().
-						Padding(7, 10).
-						Radius(7).
-						Background(bg).
-						Border(1, border).
-						Gap(2).
-						Cursor(ui.CursorPointer).
-						Children(func() {
-							ui.Text(c, cl.ID).FontSize(12).FontWeight(600).TextColor(titleCol)
-							ui.Text(c, fmt.Sprintf("%s · %s", cl.Kind, a.ctrl.FormatTimecode(cl.StartFrame))).FontSize(10).TextColor(colTextSec)
-						})
-					if el.Clicked() {
-						a.ctrl.SelectNode(cl.ID)
-						a.scrubValue = float64(a.ctrl.CurrentFrame)
-					}
-				}
-			})
+	playFrac := float32(a.ctrl.CurrentFrame) / float32(max(tl.TotalFrames-1, 1))
+	totalSec := float64(tl.DurationMs) / 1000.0
 
-			// Track Row 2: Semantic Camera Cue & Callout Anchors
-			ui.Row(c).Height(42).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "CUES").FontSize(10).FontWeight(700).TextColor(colTextMuted)
+	dock := ui.Box(c.Key("filmstrip-dock")).Height(144).FillWidth()
+
+	// Direct click / drag scrubbing across the ruler & cue strip
+	if px, py, ok := dock.PointerPosition(); ok {
+		pressed := dock.Pressed()
+		padX := float32(20)
+		innerW := max(a.lastTimelineW-padX*2, 1)
+
+		if pressed {
+			// Check if click landed on a Cue pearl dot (bottom band y >= 106)
+			if !a.scrubbingTrack && py >= 104 {
 				for _, cue := range cues {
-					selected := cue.ID == a.ctrl.SelectedNodeID
-					bg := colBgCard
-					border := colHairline
-					dotCol := colTextSec
-					if cue.Kind == "camera_cue" {
-						dotCol = colIce
-					} else {
-						dotCol = colGreen
-					}
-					if selected {
-						bg = colIceSoft
-						border = colIceBorder
-					}
-					el := ui.Row(c.Key("cue-"+cue.ID)).
-						Padding(6, 10).
-						Radius(7).
-						Background(bg).
-						Border(1, border).
-						AlignItems(ui.Center).
-						Gap(6).
-						Cursor(ui.CursorPointer).
-						Children(func() {
-							ui.Box(c).Size(6, 6).Radius(3).Background(dotCol)
-							ui.Text(c, cue.ID).FontSize(11).FontWeight(600).TextColor(colTextPrimary)
-							ui.Text(c, a.ctrl.FormatTimecode(cue.Anchor)).FontSize(10).TextColor(colTextMuted)
-						})
-					if el.Clicked() {
+					cx := padX + (float32(cue.Anchor)/float32(max(tl.TotalFrames-1, 1)))*innerW
+					if math.Abs(float64(px-cx)) <= 16 {
 						a.ctrl.SelectNode(cue.ID)
-						a.scrubValue = float64(a.ctrl.CurrentFrame)
+						break
 					}
 				}
+			} else if !a.scrubbingTrack && py >= 40 && py < 104 {
+				// Click on a filmstrip clip card selects it & jumps to its anchor
+				targetF := int(math.Round(clampRange(float64(px-padX)/float64(innerW), 0, 1) * float64(tl.TotalFrames-1)))
+				for _, cl := range clips {
+					if targetF >= cl.StartFrame && targetF <= cl.EndFrame {
+						a.ctrl.SelectNode(cl.ID)
+						break
+					}
+				}
+				a.scrubbingTrack = true
+			} else {
+				a.scrubbingTrack = true
+			}
+			if a.scrubbingTrack {
+				frac := clampRange(float64(px-padX)/float64(innerW), 0, 1)
+				a.ctrl.Seek(int(math.Round(frac * float64(tl.TotalFrames-1))))
+			}
+		} else {
+			a.scrubbingTrack = false
+		}
+		dock.Cursor(ui.CursorPointer)
+	} else if !dock.Pressed() {
+		a.scrubbingTrack = false
+	}
+
+	dock.Draw(func(p *ui.Painter, r ui.Rect) {
+		a.lastTimelineW = r.W
+		drawGlassIsland(p, r, 22)
+
+		padX := float32(20)
+		innerW := max(r.W-padX*2, 1)
+		x0 := r.X + padX
+
+		// 1. Top precision time ruler (y = r.Y + 10 .. r.Y + 34)
+		rulerY := r.Y + 12
+		stepSec := 2.0
+		if totalSec <= 4.0 {
+			stepSec = 1.0
+		}
+		minorCount := int(math.Ceil(totalSec * 2))
+		for i := 0; i <= minorCount; i++ {
+			sec := float64(i) * 0.5
+			if sec > totalSec+0.01 {
+				break
+			}
+			tx := x0 + float32(sec/max(totalSec, 0.1))*innerW
+			isMajor := math.Abs(math.Mod(sec, stepSec)) < 0.01
+			tickH := float32(7)
+			tickCol := ui.RGBA(28, 34, 48, 0.12)
+			if isMajor {
+				tickH = 14
+				tickCol = ui.RGBA(28, 34, 48, 0.22)
+				lbl := fmt.Sprintf("%d:%02d", int(sec)/60, int(sec)%60)
+				p.RichText(tx+5, rulerY+2, 48, ui.Span{Text: lbl, Size: 11, Weight: 500, Color: colInkSecondary})
+			}
+			p.Line(tx, rulerY, tx, rulerY+tickH, 1, tickCol)
+		}
+
+		// 2. Horizontal rounded filmstrip clip cards (non-overlapping visual cuts with crisp 8px gap)
+		stripY := r.Y + 42
+		stripH := float32(56)
+		gap := float32(8)
+		for i, cl := range clips {
+			visStart := cl.StartFrame
+			visEnd := cl.EndFrame
+			if i > 0 && clips[i-1].EndFrame > cl.StartFrame {
+				visStart = (clips[i-1].EndFrame + cl.StartFrame) / 2
+			}
+			if i+1 < len(clips) && cl.EndFrame > clips[i+1].StartFrame {
+				visEnd = (cl.EndFrame + clips[i+1].StartFrame) / 2
+			}
+			sf := float32(visStart) / float32(max(tl.TotalFrames, 1))
+			ef := float32(visEnd) / float32(max(tl.TotalFrames, 1))
+			cx := x0 + sf*innerW
+			cw := max((ef-sf)*innerW-gap, 44)
+			if i == len(clips)-1 {
+				cw = max(x0+innerW-cx, 44)
+			}
+			card := ui.Rect{X: cx, Y: stripY, W: cw, H: stripH}
+
+			selected := cl.ID == a.ctrl.SelectedNodeID
+			if !selected && a.ctrl.SelectedNodeID != "" {
+				// Also highlight parent clip when its Camera Cue / Callout is selected
+				if sel, ok := a.ctrl.SelectedNode(); ok && sel.ParentID == cl.ID {
+					selected = true
+				}
+			}
+
+			// Card surface with subtle thumbnail preview + frosted pearl wash
+			if selected {
+				glow := ui.Rect{X: card.X - 2, Y: card.Y - 2, W: card.W + 4, H: card.H + 4}
+				p.Fill(glow, colChampagneSoft, 13)
+			}
+			p.Clip(card, 11, func() {
+				p.Fill(card, colGlassCard, 11)
+				if tb := thumbs[cl.ID]; tb != nil {
+					p.Image(tb, card, ui.Cover)
+					// Luminous pearl veil so thumbnail stays airy & legible
+					p.Fill(card, ui.RGBA(248, 248, 250, 0.64), 11)
+				}
+				p.RichText(card.X+12, card.Y+stripH-23, max(card.W-20, 20), ui.Span{
+					Text:   friendlyNodeName(cl.ID),
+					Size:   13,
+					Weight: 600,
+					Color:  colInkPrimary,
+				})
+			})
+			if selected {
+				p.Stroke(card, colChampagne, 11, 1.8)
+			} else {
+				p.Stroke(card, colHairlineLight, 11, 1)
+			}
+		}
+
+		// 3. Bottom cue track with luminous champagne-gold pearl dots (y = r.Y + 108 .. r.Y + 128)
+		cueTrack := ui.Rect{X: x0, Y: r.Y + 108, W: innerW, H: 18}
+		p.Fill(cueTrack, colGlassRecessed, 9)
+		cueCenterY := cueTrack.Y + cueTrack.H/2
+		for _, cue := range cues {
+			cf := float32(cue.Anchor) / float32(max(tl.TotalFrames-1, 1))
+			dx := x0 + cf*innerW
+			isSel := cue.ID == a.ctrl.SelectedNodeID
+			if isSel {
+				p.Fill(ui.Rect{X: dx - 9, Y: cueCenterY - 9, W: 18, H: 18}, colChampagneGlow, 9)
+			} else {
+				p.Fill(ui.Rect{X: dx - 6, Y: cueCenterY - 6, W: 12, H: 12}, colChampagneSoft, 6)
+			}
+			p.Fill(ui.Rect{X: dx - 4, Y: cueCenterY - 4, W: 8, H: 8}, colGlassSolid, 4)
+			p.Stroke(ui.Rect{X: dx - 4, Y: cueCenterY - 4, W: 8, H: 8}, colChampagne, 4, 1.6)
+		}
+
+		// 4. Continuous slender champagne-gold Playhead Needle spanning top ruler -> bottom
+		phX := x0 + playFrac*innerW
+		capRect := ui.Rect{X: phX - 5.5, Y: r.Y + 2, W: 11, H: 15}
+		p.Shadow(capRect, 5, 0, 2, 6, 0, colChampagneGlow)
+		p.Fill(capRect, colChampagneHi, 5)
+		p.Stroke(capRect, colChampagne, 5, 1)
+		p.Line(phX, capRect.Y+capRect.H, phX, r.Y+r.H-4, 2.0, colChampagne)
+	})
+}
+
+func (a *studioApp) viewWelcome(c *ui.Context) {
+	ui.Column(c).Fill().Padding(10, 22, 18, 22).Children(func() {
+		// Minimal frameless top bar
+		ui.Row(c).Height(42).FillWidth().Padding(0, 0, 0, 68).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Height(34).Padding(0, 14).AlignItems(ui.Center).Gap(8).Draw(func(p *ui.Painter, r ui.Rect) {
+				drawGlassIsland(p, r, r.H/2)
+			}).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(3.5).Background(colChampagne)
+				ui.Text(c, "Reel Studio").FontSize(13).FontWeight(600).TextColor(colInkPrimary)
 			})
 		})
-}
 
-func (a *studioApp) stepperRow(c *ui.Context, key, label, valText string, onDec, onInc func()) {
-	ui.Row(c.Key("row-"+key)).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(colTextSec).Grow(1)
-		if a.miniBtn(c.Key("dec-"+key), "−").Clicked() {
-			onDec()
-		}
-		ui.Box(c).Width(62).Padding(4, 6).Radius(5).Background(colBgWell).Border(1, colHairline).Children(func() {
-			ui.Text(c, valText).FontSize(11).FontWeight(600).TextColor(colTextPrimary)
+		// Centered Luminous Pearl floating gallery card
+		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Column(c).
+				Width(460).
+				Padding(40, 40).
+				AlignItems(ui.Center).
+				Gap(18).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					drawGlassIsland(p, r, 26)
+				}).
+				Children(func() {
+					// Pearl viewfinder emblem
+					ui.Box(c).Size(68, 52).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Fill(r, colGlassSolid, 14)
+						p.Stroke(r, colHairlineLight, 14, 1)
+						inner := ui.Rect{X: r.X + 14, Y: r.Y + 11, W: r.W - 28, H: r.H - 22}
+						drawCornerBracketsThin(p, inner, 10, 2.2, colChampagne)
+						p.Fill(ui.Rect{X: r.X + r.W/2 - 3.5, Y: r.Y + r.H/2 - 3.5, W: 7, H: 7}, colCharcoal, 3.5)
+					})
+
+					ui.Text(c, "Reel Studio").FontSize(28).FontWeight(700).TextColor(colInkPrimary)
+					ui.Text(c, "Luminous precision workbench for product demos & showreels.").FontSize(13).TextColor(colInkSecondary)
+
+					if a.openErr != "" {
+						ui.Box(c).FillWidth().Padding(8, 12).Radius(10).Background(colChampagneSoft).Children(func() {
+							ui.Text(c, a.openErr).FontSize(12).TextColor(colInkPrimary)
+						})
+					}
+
+					// Smoked charcoal glass Open button
+					openBtn := ui.Box(c.Key("welcome-open")).
+						Padding(11, 26).
+						Cursor(ui.CursorPointer).
+						Draw(func(p *ui.Painter, r ui.Rect) {
+							rad := r.H / 2
+							p.Shadow(r, rad, 0, 10, 24, 0, ui.RGBA(24, 28, 38, 0.22))
+							p.Fill(r, colCharcoal, rad)
+							inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
+							p.Stroke(inner, colCharcoalTop, max(rad-1, 0), 1)
+						}).
+						Children(func() {
+							ui.Text(c, "Open project.reel.json...").FontSize(13).FontWeight(600).TextColor(colGlassSolid)
+						})
+					if openBtn.Clicked() {
+						a.promptOpenProject()
+					}
+
+					ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
+
+					ui.Row(c).Gap(18).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "Space  Play").FontSize(11).TextColor(colInkMuted)
+						ui.Text(c, "·").FontSize(11).TextColor(colInkMuted)
+						ui.Text(c, "← / →  Step").FontSize(11).TextColor(colInkMuted)
+						ui.Text(c, "·").FontSize(11).TextColor(colInkMuted)
+						ui.Text(c, "M  Mute").FontSize(11).TextColor(colInkMuted)
+					})
+				})
 		})
-		if a.miniBtn(c.Key("inc-"+key), "+").Clicked() {
-			onInc()
-		}
 	})
 }
 
-func (a *studioApp) nudgeFocus(nodeID string, cur take.NormalizedRect, dx, dy, dw, dh float64) {
-	nw := clampRange(cur.W+dw, 0.12, 1.0)
-	nh := clampRange(cur.H+dh, 0.12, 1.0)
-	cx, cy := cur.Center()
-	cx = clampRange(cx+dx, nw/2, 1.0-nw/2)
-	cy = clampRange(cy+dy, nh/2, 1.0-nh/2)
-	next := take.NormalizedRect{
-		X: round2(cx - nw/2),
-		Y: round2(cy - nh/2),
-		W: round2(nw),
-		H: round2(nh),
-	}.Clamp()
-	_ = a.ctrl.UpdateOverride(nodeID, func(o *authoring.NodeOverride) {
-		o.FocusRect = &next
+func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool) ui.Element {
+	return ui.Row(c).
+		Grow(1).
+		Height(30).
+		Justify(ui.Center).
+		AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			if active {
+				p.Shadow(r, 12, 0, 2, 8, 0, colShadowAmbient)
+				p.Fill(r, colGlassSolid, 12)
+				p.Stroke(r, colGlassRim, 12, 1)
+			}
+		}).
+		Children(func() {
+			col := colInkSecondary
+			w := 500
+			if active {
+				col = colInkPrimary
+				w = 600
+			}
+			ui.Text(c, label).FontSize(12).FontWeight(w).TextColor(col)
+		})
+}
+
+func (a *studioApp) glassIconBtn(c *ui.Context, w, h float32, drawFn func(p *ui.Painter, r ui.Rect)) ui.Element {
+	el := ui.Box(c).Size(w, h).Cursor(ui.CursorPointer)
+	hovered := el.Hovered()
+	return el.Draw(func(p *ui.Painter, r ui.Rect) {
+		rad := r.H / 2
+		if hovered {
+			drawGlassIsland(p, r, rad)
+		} else {
+			p.Fill(r, ui.RGBA(255, 255, 255, 0.56), rad)
+			p.Stroke(r, colGlassRim, rad, 1)
+		}
+		drawFn(p, r)
 	})
 }
 
-func (a *studioApp) pillButton(c *ui.Context, label string, active bool) ui.Element {
-	bg := colBgCard
-	border := colHairline
-	fg := colTextPrimary
-	if active {
-		bg = colIceSoft
-		border = colIceBorder
-		fg = colIce
-	}
-	return ui.Box(c).
-		Padding(5, 11).
-		Radius(6).
-		Background(bg).
-		Border(1, border).
-		Cursor(ui.CursorPointer).
-		Children(func() {
-			ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg)
-		})
+func (a *studioApp) transportIconBtn(c *ui.Context, active bool, drawFn func(p *ui.Painter, r ui.Rect)) ui.Element {
+	el := ui.Box(c).Size(30, 30).Cursor(ui.CursorPointer)
+	hovered := el.Hovered()
+	return el.Draw(func(p *ui.Painter, r ui.Rect) {
+		if hovered {
+			p.Fill(r, colGlassRecessed, 15)
+		} else if active {
+			p.Fill(r, ui.RGBA(214, 178, 114, 0.14), 15)
+		}
+		drawFn(p, r)
+	})
 }
 
-func (a *studioApp) segButton(c *ui.Context, label string, active bool) ui.Element {
-	bg := colBgCard
-	border := colHairline
-	fg := colTextSec
-	if active {
-		bg = colIceSoft
-		border = colIceBorder
-		fg = colIce
-	}
-	return ui.Box(c).
-		Padding(6, 10).
-		Radius(6).
-		Background(bg).
-		Border(1, border).
-		Cursor(ui.CursorPointer).
-		Children(func() {
-			ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(fg)
-		})
-}
-
-func (a *studioApp) miniBtn(c *ui.Context, label string) ui.Element {
-	return ui.Box(c).
-		Size(24, 24).
-		Radius(5).
-		Background(colBgCardHover).
-		Border(1, colHairline).
-		Cursor(ui.CursorPointer).
-		Padding(3, 8).
-		Children(func() {
-			ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(colTextPrimary)
-		})
-}
-
-func drawCornerBrackets(p *ui.Painter, r ui.Rect, arm float32, col ui.Color) {
-	if arm > r.W/3 {
-		arm = r.W / 3
-	}
-	if arm > r.H/3 {
-		arm = r.H / 3
-	}
-	w := float32(2.5)
-	// Top-left
-	p.Line(r.X, r.Y, r.X+arm, r.Y, w, col)
-	p.Line(r.X, r.Y, r.X, r.Y+arm, w, col)
-	// Top-right
-	p.Line(r.X+r.W-arm, r.Y, r.X+r.W, r.Y, w, col)
-	p.Line(r.X+r.W, r.Y, r.X+r.W, r.Y+arm, w, col)
-	// Bottom-left
-	p.Line(r.X, r.Y+r.H, r.X+arm, r.Y+r.H, w, col)
-	p.Line(r.X, r.Y+r.H-arm, r.X, r.Y+r.H, w, col)
-	// Bottom-right
-	p.Line(r.X+r.W-arm, r.Y+r.H, r.X+r.W, r.Y+r.H, w, col)
-	p.Line(r.X+r.W, r.Y+r.H-arm, r.X+r.W, r.Y+r.H, w, col)
-}
-
-func drawCornerHandles(p *ui.Painter, r ui.Rect, hovered, active studio.FocusHandle) {
+func drawPearlCornerGrips(p *ui.Painter, r ui.Rect, hovered, active studio.FocusHandle) {
 	pts := []struct {
 		h    studio.FocusHandle
 		x, y float32
@@ -756,82 +805,15 @@ func drawCornerHandles(p *ui.Painter, r ui.Rect, hovered, active studio.FocusHan
 	}
 	for _, pt := range pts {
 		hl := pt.h == hovered || pt.h == active
-		sz := float32(9)
-		fill := colBgPanel
-		stroke := colIce
+		rad := float32(4.5)
 		if hl {
-			sz = 12
-			fill = colIce
-			stroke = ui.RGB(255, 255, 255)
+			rad = 6.0
 		}
-		box := ui.Rect{X: pt.x - sz/2, Y: pt.y - sz/2, W: sz, H: sz}
-		p.Fill(box, fill, 3)
-		p.Stroke(box, stroke, 3, 1.8)
+		box := ui.Rect{X: pt.x - rad, Y: pt.y - rad, W: rad * 2, H: rad * 2}
+		p.Shadow(box, rad, 0, 2, 6, 0, colShadowAmbient)
+		p.Fill(box, colGlassSolid, rad)
+		p.Stroke(box, colChampagne, rad, 1.8)
 	}
-}
-
-func (a *studioApp) viewWelcome(c *ui.Context) {
-	ui.Column(c).Fill().Background(colBgApp).Children(func() {
-		// Minimal top titlebar inset
-		ui.Row(c).Height(48).FillWidth().Background(colBgPanel).Padding(0, 20, 0, 84).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Box(c).Size(8, 8).Radius(4).Background(colIce)
-			ui.Text(c, "REEL STUDIO").FontSize(12).FontWeight(700).TextColor(colTextSec)
-		})
-		ui.Box(c).Height(1).FillWidth().Background(colHairline)
-
-		// Centered restrained studio welcome card
-		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Padding(32).Children(func() {
-			ui.Column(c).
-				Width(480).
-				Padding(34, 36).
-				Radius(14).
-				Background(colBgPanel).
-				Border(1, colHairlineHi).
-				AlignItems(ui.Center).
-				Gap(16).
-				Children(func() {
-					// Minimalist viewfinder emblem
-					ui.Box(c).Size(64, 48).Draw(func(p *ui.Painter, r ui.Rect) {
-						p.Fill(r, colBgWell, 10)
-						p.Stroke(r, colHairlineHi, 10, 1)
-						inner := ui.Rect{X: r.X + 12, Y: r.Y + 10, W: r.W - 24, H: r.H - 20}
-						drawCornerBrackets(p, inner, 9, colIce)
-						p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIce, 3)
-					})
-
-					ui.Text(c, "Reel Studio").FontSize(26).FontWeight(700).TextColor(colTextPrimary)
-					ui.Text(c, "Deterministic refinement workbench for product demos & showreels.").FontSize(13).TextColor(colTextSec)
-
-					if a.openErr != "" {
-						ui.Box(c).FillWidth().Padding(8, 12).Radius(8).Background(colAmberSoft).Border(1, colHairline).Children(func() {
-							ui.Text(c, a.openErr).FontSize(12).TextColor(colAmber)
-						})
-					}
-
-					openBtn := ui.Box(c.Key("welcome-open")).
-						Padding(10, 22).
-						Radius(8).
-						Background(colIceSoft).
-						Border(1, colIceBorder).
-						Cursor(ui.CursorPointer).
-						Children(func() {
-							ui.Text(c, "Open project.reel.json...").FontSize(13).FontWeight(600).TextColor(colIce)
-						})
-					if openBtn.Clicked() {
-						a.promptOpenProject()
-					}
-
-					ui.Box(c).Height(1).FillWidth().Background(colHairline)
-
-					ui.Column(c).FillWidth().Gap(6).Children(func() {
-						ui.Text(c, "QUICK START").FontSize(10).FontWeight(700).TextColor(colTextMuted)
-						ui.Text(c, "• CLI launch:  reel-studio --project path/to/project.reel.json").FontSize(12).TextColor(colTextSec)
-						ui.Text(c, "• Drag focus box or corners in viewport to write declarative overrides").FontSize(12).TextColor(colTextSec)
-						ui.Text(c, "• Space to Play/Pause · ← / → to step frames · Export Still / Sheet / MP4").FontSize(12).TextColor(colTextSec)
-					})
-				})
-		})
-	})
 }
 
 func round2(v float64) float64 {

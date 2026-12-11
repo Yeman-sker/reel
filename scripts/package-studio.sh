@@ -10,7 +10,7 @@ ICNS_PATH="$BUILD_DIR/$APP_NAME.icns"
 
 mkdir -p "$BUILD_DIR" "$ICONSET_DIR"
 
-echo "==> Generating minimalist graphite + glacier-blue viewfinder icon (1024x1024)"
+echo "==> Generating Luminous Pearl + Champagne-Gold viewfinder icon (1024x1024)"
 swift - "$BUILD_DIR/icon_1024.png" << 'SWIFT'
 import AppKit
 import CoreGraphics
@@ -34,58 +34,68 @@ guard let ctx = CGContext(
 ctx.setAllowsAntialiasing(true)
 ctx.setShouldAntialias(true)
 
-// macOS squircle inset (standard ~10% margin)
+// macOS squircle inset
 let pad: CGFloat = 100
 let rect = CGRect(x: pad, y: pad, width: CGFloat(size) - pad*2, height: CGFloat(size) - pad*2)
-let radius: CGFloat = 188
+let radius: CGFloat = 192
 let squircle = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-// Deep graphite gradient background
+// Luminous Pearl frosted gradient background
 ctx.saveGState()
 ctx.addPath(squircle)
 ctx.clip()
 let gradColors = [
-    CGColor(red: 0.14, green: 0.16, blue: 0.20, alpha: 1.0),
-    CGColor(red: 0.08, green: 0.09, blue: 0.12, alpha: 1.0),
+    CGColor(red: 0.985, green: 0.984, blue: 0.990, alpha: 1.0),
+    CGColor(red: 0.935, green: 0.938, blue: 0.958, alpha: 1.0),
 ] as CFArray
 if let grad = CGGradient(colorsSpace: cs, colors: gradColors, locations: [0.0, 1.0]) {
     ctx.drawLinearGradient(grad, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
 }
 
-// Subtle upper-left glacier-blue atmospheric glow
-let glowColors = [
-    CGColor(red: 0.34, green: 0.71, blue: 0.91, alpha: 0.22),
-    CGColor(red: 0.34, green: 0.71, blue: 0.91, alpha: 0.0),
+// Warm champagne-gold atmospheric wash (upper-left)
+let goldGlow = [
+    CGColor(red: 0.96, green: 0.89, blue: 0.76, alpha: 0.55),
+    CGColor(red: 0.96, green: 0.89, blue: 0.76, alpha: 0.0),
 ] as CFArray
-if let glow = CGGradient(colorsSpace: cs, colors: glowColors, locations: [0.0, 1.0]) {
-    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 360, y: 700), startRadius: 20, endCenter: CGPoint(x: 360, y: 700), endRadius: 520, options: [])
+if let glow = CGGradient(colorsSpace: cs, colors: goldGlow, locations: [0.0, 1.0]) {
+    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 340, y: 740), startRadius: 20, endCenter: CGPoint(x: 340, y: 740), endRadius: 540, options: [])
+}
+
+// Soft morning lavender wash (lower-right)
+let lavGlow = [
+    CGColor(red: 0.88, green: 0.88, blue: 0.97, alpha: 0.52),
+    CGColor(red: 0.88, green: 0.88, blue: 0.97, alpha: 0.0),
+] as CFArray
+if let glow = CGGradient(colorsSpace: cs, colors: lavGlow, locations: [0.0, 1.0]) {
+    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 720, y: 260), startRadius: 20, endCenter: CGPoint(x: 720, y: 260), endRadius: 500, options: [])
 }
 ctx.restoreGState()
 
-// Crisp 1px inner rim highlight
+// Crisp pearl outer & specular white inner rim
 ctx.saveGState()
 ctx.addPath(squircle)
-ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.14))
+ctx.setStrokeColor(CGColor(red: 0.14, green: 0.16, blue: 0.22, alpha: 0.10))
 ctx.setLineWidth(4)
+ctx.strokePath()
+let innerSq = CGPath(roundedRect: rect.insetBy(dx: 4, dy: 4), cornerWidth: radius - 4, cornerHeight: radius - 4, transform: nil)
+ctx.addPath(innerSq)
+ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.92))
+ctx.setLineWidth(6)
 ctx.strokePath()
 ctx.restoreGState()
 
-// Minimalist glacier-blue viewfinder corner brackets
+// Champagne-gold optical viewfinder corner brackets
 let vfRect = CGRect(x: 274, y: 318, width: 476, height: 388)
 let arm: CGFloat = 96
-ctx.setStrokeColor(CGColor(red: 0.345, green: 0.706, blue: 0.910, alpha: 1.0))
+ctx.setStrokeColor(CGColor(red: 0.835, green: 0.695, blue: 0.445, alpha: 1.0))
 ctx.setLineWidth(28)
 ctx.setLineCap(.round)
 ctx.setLineJoin(.round)
 
 let corners: [(CGPoint, CGPoint, CGPoint)] = [
-    // bottom-left
     (CGPoint(x: vfRect.minX, y: vfRect.minY + arm), CGPoint(x: vfRect.minX, y: vfRect.minY), CGPoint(x: vfRect.minX + arm, y: vfRect.minY)),
-    // bottom-right
     (CGPoint(x: vfRect.maxX - arm, y: vfRect.minY), CGPoint(x: vfRect.maxX, y: vfRect.minY), CGPoint(x: vfRect.maxX, y: vfRect.minY + arm)),
-    // top-left
     (CGPoint(x: vfRect.minX, y: vfRect.maxY - arm), CGPoint(x: vfRect.minX, y: vfRect.maxY), CGPoint(x: vfRect.minX + arm, y: vfRect.maxY)),
-    // top-right
     (CGPoint(x: vfRect.maxX - arm, y: vfRect.maxY), CGPoint(x: vfRect.maxX, y: vfRect.maxY), CGPoint(x: vfRect.maxX, y: vfRect.maxY - arm)),
 ]
 for (p0, p1, p2) in corners {
@@ -96,16 +106,21 @@ for (p0, p1, p2) in corners {
     ctx.strokePath()
 }
 
-// Subtle inner frame hairline
-let innerFrame = vfRect.insetBy(dx: 56, dy: 56)
+// Delicate inner frosted lens frame
+let innerFrame = vfRect.insetBy(dx: 58, dy: 58)
 let innerPath = CGPath(roundedRect: innerFrame, cornerWidth: 28, cornerHeight: 28, transform: nil)
 ctx.addPath(innerPath)
-ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.16))
-ctx.setLineWidth(5)
+ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.42))
+ctx.fillPath()
+ctx.addPath(innerPath)
+ctx.setStrokeColor(CGColor(red: 0.14, green: 0.16, blue: 0.22, alpha: 0.08))
+ctx.setLineWidth(4)
 ctx.strokePath()
 
-// Center glacier-blue focus aperture dot
-ctx.setFillColor(CGColor(red: 0.345, green: 0.706, blue: 0.910, alpha: 1.0))
+// Smoked charcoal center lens aperture dot with champagne halo
+ctx.setFillColor(CGColor(red: 0.835, green: 0.695, blue: 0.445, alpha: 0.28))
+ctx.fillEllipse(in: CGRect(x: 512 - 48, y: 512 - 48, width: 96, height: 96))
+ctx.setFillColor(CGColor(red: 0.165, green: 0.173, blue: 0.192, alpha: 1.0))
 ctx.fillEllipse(in: CGRect(x: 512 - 26, y: 512 - 26, width: 52, height: 52))
 
 guard let img = ctx.makeImage() else { fatalError("makeImage failed") }
@@ -114,7 +129,6 @@ guard let data = rep.representation(using: .png, properties: [:]) else { fatalEr
 try data.write(to: URL(fileURLWithPath: outPath))
 SWIFT
 
-# Generate full macOS iconset via sips + iconutil
 for sz in 16 32 128 256 512; do
   sips -z "$sz" "$sz" "$BUILD_DIR/icon_1024.png" --out "$ICONSET_DIR/icon_${sz}x${sz}.png" >/dev/null
   sz2=$((sz * 2))
@@ -149,9 +163,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.5.0</string>
+  <string>0.6.0</string>
   <key>CFBundleVersion</key>
-  <string>5</string>
+  <string>6</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,20 +24,28 @@ type studioApp struct {
 	ctrl *studio.Controller
 	win  *mygo.Window
 
-	mu            sync.Mutex
-	cachedRev     uint64
-	cachedFrm     int
-	cachedBM      *ui.Bitmap
-	scrubValue    float64
-	lastDstRect   renderir.Rect
-	lastGuideRect renderir.Rect
-	hoverHandle   studio.FocusHandle
-	wasPressed    bool
-	openErr       string
+	mu             sync.Mutex
+	cachedRev      uint64
+	cachedFrm      int
+	cachedBM       *ui.Bitmap
+	thumbRev       uint64
+	clipThumbs     map[string]*ui.Bitmap
+	sliders        map[string]*sliderDragState
+	lastDstRect    renderir.Rect
+	lastGuideRect  renderir.Rect
+	lastTimelineW  float32
+	hoverHandle    studio.FocusHandle
+	wasPressed     bool
+	scrubbingTrack bool
+	openErr        string
 }
 
 func newStudioApp(projectPath string) (*studioApp, error) {
-	app := &studioApp{cachedFrm: -1}
+	app := &studioApp{
+		cachedFrm:  -1,
+		clipThumbs: make(map[string]*ui.Bitmap),
+		sliders:    make(map[string]*sliderDragState),
+	}
 	if projectPath != "" {
 		if err := app.loadProject(projectPath); err != nil {
 			return nil, err
@@ -55,7 +64,8 @@ func (a *studioApp) loadProject(projectPath string) error {
 	a.ctrl = ctrl
 	a.cachedBM = nil
 	a.cachedFrm = -1
-	a.scrubValue = float64(ctrl.CurrentFrame)
+	clear(a.clipThumbs)
+	a.thumbRev = 0
 	a.openErr = ""
 	a.mu.Unlock()
 	if old != nil {
@@ -115,6 +125,36 @@ func (a *studioApp) currentBitmap() *ui.Bitmap {
 	return bm
 }
 
+func (a *studioApp) clipThumbBitmap(clipID string, sampleFrame int) *ui.Bitmap {
+	if a.ctrl == nil {
+		return nil
+	}
+	rev := a.ctrl.Revision
+	a.mu.Lock()
+	if a.thumbRev != rev {
+		clear(a.clipThumbs)
+		a.thumbRev = rev
+	}
+	if bm, ok := a.clipThumbs[clipID]; ok {
+		a.mu.Unlock()
+		return bm
+	}
+	a.mu.Unlock()
+
+	img, _, err := a.ctrl.FrameImage(context.Background(), sampleFrame)
+	if err != nil || img == nil {
+		return nil
+	}
+	bm := ui.NewBitmap(img)
+
+	a.mu.Lock()
+	if a.thumbRev == rev {
+		a.clipThumbs[clipID] = bm
+	}
+	a.mu.Unlock()
+	return bm
+}
+
 func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 	ticker := time.NewTicker(16 * time.Millisecond)
 	defer ticker.Stop()
@@ -124,9 +164,7 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if a.ctrl != nil && a.ctrl.AdvancePlaybackFrame() && a.win != nil {
-				a.win.Update(func() {
-					a.scrubValue = float64(a.ctrl.CurrentFrame)
-				})
+				a.win.Update(func() {})
 			}
 		}
 	}
@@ -134,7 +172,7 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 
 func main() {
 	projectFlag := flag.String("project", "", "Path to project.reel.json (optional; launches welcome view if omitted)")
-	verifyShots := flag.String("verify-shots", "", "Capture Retina 2x verification screenshots to this directory and exit")
+	verifyShots := flag.String("verify-shots", "", "Capture 4 Retina 2x Luminous Pearl verification screenshots and exit")
 	flag.Parse()
 
 	projectPath := *projectFlag
@@ -152,13 +190,13 @@ func main() {
 		}
 	}()
 
-	mygo.Theme.SetSource(mygo.ThemeDark)
+	mygo.Theme.SetSource(mygo.ThemeLight)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	mygo.App.WhenReady(func() {
-		stateKey := "reel-studio-main"
+		stateKey := "reel-studio-pearl"
 		if *verifyShots != "" {
 			stateKey = ""
 		}
@@ -169,9 +207,9 @@ func main() {
 			MinWidth:        1120,
 			MinHeight:       720,
 			StateKey:        stateKey,
-			BackgroundColor: "#14161A",
+			BackgroundColor: "#F5F5F7",
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
-			TitleBarHeight:  48,
+			TitleBarHeight:  52,
 			Content:         ui.View(app.view),
 		})
 		app.win.OnClosed(func() {
@@ -194,7 +232,7 @@ func runVerifyShots(app *studioApp, outDir string) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		log.Fatalf("mkdir verify shots: %v", err)
 	}
-	time.Sleep(900 * time.Millisecond)
+	time.Sleep(1000 * time.Millisecond)
 
 	captureState := func(name string, mutate func()) {
 		done := make(chan struct{})
@@ -202,13 +240,10 @@ func runVerifyShots(app *studioApp, outDir string) {
 			if mutate != nil {
 				mutate()
 			}
-			if app.ctrl != nil {
-				app.scrubValue = float64(app.ctrl.CurrentFrame)
-			}
 			close(done)
 		})
 		<-done
-		time.Sleep(650 * time.Millisecond)
+		time.Sleep(700 * time.Millisecond)
 
 		pngBytes, err := app.win.CapturePage()
 		if err != nil {
@@ -222,26 +257,33 @@ func runVerifyShots(app *studioApp, outDir string) {
 	}
 
 	if app.ctrl != nil {
-		// 1. Focus-box drag & resize refinement state (with highlighted corner handles & persisted Override)
-		captureState("01-studio-drag-focus", func() {
+		// 1. Default loaded Halcyon project (Luminous Pearl frosted backdrop + filmstrip + champagne playhead)
+		captureState("01-pearl-default", func() {
 			_ = app.ctrl.SetTheme(theme.KyotoID)
+			app.ctrl.ShowFocusOverlay = true
+			app.ctrl.SelectNode("seg-today")
+		})
+
+		// 2. Selected cam-share-drawer with champagne-gold sliders & optical L-bracket focus guide
+		captureState("02-pearl-focus-override", func() {
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			_ = app.ctrl.UpdateOverride("cam-share-drawer", func(ov *authoring.NodeOverride) {
 				z := 1.48
 				ov.Zoom = &z
 			})
-			// Perform an actual BeginFocusDrag -> UpdateFocusDrag -> EndFocusDrag corner resize
-			app.ctrl.BeginFocusDrag(studio.HandleTL, 0.72, 0.02)
-			app.ctrl.UpdateFocusDrag(0.69, 0.05)
-			_ = app.ctrl.EndFocusDrag()
-			app.hoverHandle = studio.HandleTL
+			app.ctrl.SelectNode("cam-share-drawer")
+		})
+
+		// 3. One-click Studio Dark video theme framed inside the Luminous Pearl Liquid Glass shell
+		captureState("03-pearl-dark-video", func() {
+			_ = app.ctrl.SetTheme(theme.StudioID)
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 	}
 
-	// 2. Welcome empty state (double-click ReelStudio.app without --project)
-	captureState("02-studio-welcome", func() {
+	// 4. Luminous Pearl welcome gallery screen (no project loaded)
+	captureState("04-pearl-welcome", func() {
 		app.mu.Lock()
 		old := app.ctrl
 		app.ctrl = nil
@@ -254,4 +296,29 @@ func runVerifyShots(app *studioApp, outDir string) {
 	})
 
 	mygo.App.Quit()
+}
+
+// friendlyNodeName turns raw node IDs like "cam-share-drawer" or "seg-today"
+// into calm, human-readable titles matching the Liquid Glass aesthetic.
+func friendlyNodeName(id string) string {
+	s := id
+	for _, p := range []string{"cam-", "seg-", "co-", "tr-", "ref-"} {
+		if strings.HasPrefix(s, p) {
+			s = strings.TrimPrefix(s, p)
+			break
+		}
+	}
+	if s == "intro-card" || s == "showreel-intro" {
+		return "Intro"
+	}
+	if s == "flow-video" {
+		return "Trends"
+	}
+	parts := strings.Split(strings.ReplaceAll(s, "_", "-"), "-")
+	for i, pt := range parts {
+		if len(pt) > 0 {
+			parts[i] = strings.ToUpper(pt[:1]) + pt[1:]
+		}
+	}
+	return strings.Join(parts, " ")
 }
