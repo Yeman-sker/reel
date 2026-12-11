@@ -91,12 +91,14 @@ static void reelCurrentPointer(double *x, double *y, bool *leftDown, bool *right
 import "C"
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -134,16 +136,19 @@ func (d *DarwinCapturer) ListWindows(_ context.Context) ([]WindowInfo, error) {
 }
 
 type darwinSession struct {
-	id        string
-	cfg       RecordConfig
-	bounds    Region
-	videoPath string
-	cmd       *exec.Cmd
-	telemetry *TelemetryRecorder
-	stopPoll  chan struct{}
-	pollDone  chan struct{}
-	mu        sync.Mutex
-	stopped   bool
+	id          string
+	cfg         RecordConfig
+	bounds      Region
+	videoPath   string
+	hasDuration bool
+	cmd         *exec.Cmd
+	stderr      bytes.Buffer
+	waitCh      chan error
+	telemetry   *TelemetryRecorder
+	stopPoll    chan struct{}
+	pollDone    chan struct{}
+	mu          sync.Mutex
+	stopped     bool
 }
 
 func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSession, error) {
@@ -181,29 +186,36 @@ func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSe
 		int(math.Round(bounds.H)),
 	)
 
+	hasDuration := cfg.Duration > 0
 	args := []string{"-x", "-v", "-R", regionArg}
-	if cfg.Duration > 0 {
+	if hasDuration {
 		secs := max(int(math.Ceil(cfg.Duration.Seconds())), 1)
 		args = append(args, "-V", fmt.Sprintf("%d", secs))
 	}
 	args = append(args, videoPath)
 
+	started := time.Now()
+	sess := &darwinSession{
+		id:          fmt.Sprintf("rec-%d", started.UnixNano()),
+		cfg:         cfg,
+		bounds:      bounds,
+		videoPath:   videoPath,
+		hasDuration: hasDuration,
+		waitCh:      make(chan error, 1),
+		telemetry:   NewTelemetryRecorder(bounds, started),
+		stopPoll:    make(chan struct{}),
+		pollDone:    make(chan struct{}),
+	}
+
 	cmd := exec.Command("/usr/sbin/screencapture", args...)
+	cmd.Stderr = &sess.stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("capture: start macOS screencapture: %w", err)
 	}
-
-	started := time.Now()
-	sess := &darwinSession{
-		id:        fmt.Sprintf("rec-%d", started.UnixNano()),
-		cfg:       cfg,
-		bounds:    bounds,
-		videoPath: videoPath,
-		cmd:       cmd,
-		telemetry: NewTelemetryRecorder(bounds, started),
-		stopPoll:  make(chan struct{}),
-		pollDone:  make(chan struct{}),
-	}
+	sess.cmd = cmd
+	go func() {
+		sess.waitCh <- cmd.Wait()
+	}()
 
 	go sess.pollTelemetry()
 	return sess, nil
@@ -266,17 +278,44 @@ func (s *darwinSession) Stop(ctx context.Context) (*take.Bundle, error) {
 	close(s.stopPoll)
 	<-s.pollDone
 
+	var waitErr error
 	if s.cmd != nil && s.cmd.Process != nil {
-		// Send SIGINT so macOS screencapture cleanly flushes the QuickTime moov atom.
-		_ = s.cmd.Process.Signal(syscall.SIGINT)
-		done := make(chan error, 1)
-		go func() { done <- s.cmd.Wait() }()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			_ = s.cmd.Process.Kill()
-			<-done
+		if s.hasDuration {
+			// Fixed-duration mode (-V <secs>): let screencapture finish its countdown
+			// and flush the QuickTime moov atom naturally; interrupting -V early drops the file.
+			timeout := max(s.cfg.Duration+10*time.Second, 15*time.Second)
+			select {
+			case waitErr = <-s.waitCh:
+			case <-ctx.Done():
+				_ = s.cmd.Process.Signal(syscall.SIGINT)
+				select {
+				case waitErr = <-s.waitCh:
+				case <-time.After(3 * time.Second):
+					_ = s.cmd.Process.Kill()
+					waitErr = <-s.waitCh
+				}
+			case <-time.After(timeout):
+				_ = s.cmd.Process.Kill()
+				waitErr = <-s.waitCh
+			}
+		} else {
+			// Async Start/Stop mode (no -V): SIGINT tells screencapture to flush moov and exit cleanly.
+			_ = s.cmd.Process.Signal(syscall.SIGINT)
+			select {
+			case waitErr = <-s.waitCh:
+			case <-time.After(10 * time.Second):
+				_ = s.cmd.Process.Kill()
+				waitErr = <-s.waitCh
+			}
 		}
+	}
+
+	if _, statErr := os.Stat(s.videoPath); statErr != nil {
+		stderrMsg := strings.TrimSpace(s.stderr.String())
+		if stderrMsg != "" || waitErr != nil {
+			return nil, fmt.Errorf("capture: screencapture failed to produce %s (waitErr=%v, stderr=%q): %w", s.videoPath, waitErr, stderrMsg, statErr)
+		}
+		return nil, fmt.Errorf("capture: recorded video missing %s: %w", s.videoPath, statErr)
 	}
 
 	events, markers := s.telemetry.Snapshot()

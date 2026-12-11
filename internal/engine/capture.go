@@ -74,7 +74,8 @@ func RecordWith(ctx context.Context, cap capture.Capturer, cfg capture.RecordCon
 	case <-timer.C:
 	}
 
-	stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	stopTimeout := max(cfg.Duration+15*time.Second, 20*time.Second)
+	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
 	bundle, err := sess.Stop(stopCtx)
 	if err != nil {
