@@ -128,7 +128,7 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 				_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
 			}
 
-			// Primary Tier-5 Smoked Rosewood-Black (#262133) Export pill
+			// Primary Tier-5 Royal Iris Gradient (#7B5EC2 -> #6448A8) Export button
 			exportLabel := "导出"
 			if a.ctrl.Exporting {
 				if a.ctrl.ExportProgress > 0 {
@@ -142,14 +142,12 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 				Padding(0, 16, 0, 13).
 				AlignItems(ui.Center).
 				Gap(7).
-				Cursor(ui.CursorPointer).
+				Cursor(ui.CursorPointer)
+			expHovered := expBtn.Hovered()
+			expPressed := expBtn.Pressed()
+			expBtn.
 				Draw(func(p *ui.Painter, r ui.Rect) {
-					rad := radiusCard
-					p.Shadow(r, rad, 0, 8, 22, 0, ui.RGBA(38, 33, 51, 0.24))
-					p.Fill(r, colRosewood, rad)
-					p.Stroke(r, ui.RGBA(24, 20, 36, 0.30), rad, 1)
-					inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
-					p.Stroke(inner, colRosewoodTop, max(rad-1, 0), 1)
+					drawPrimaryIrisButton(p, r, radiusCard, expHovered, expPressed)
 				}).
 				Children(func() {
 					ui.Box(c).Size(15, 15).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -720,7 +718,7 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 						inner := ui.Rect{X: r.X + 14, Y: r.Y + 11, W: r.W - 28, H: r.H - 22}
 						drawCornerBracketsRounded(p, inner, 10, 2.2, 3, colIrisDeep)
 						p.Fill(ui.Rect{X: r.X + r.W/2 - 6.5, Y: r.Y + r.H/2 - 6.5, W: 13, H: 13}, colIrisSoftGlow, 6.5)
-						p.Fill(ui.Rect{X: r.X + r.W/2 - 3.5, Y: r.Y + r.H/2 - 3.5, W: 7, H: 7}, colRosewood, 3.5)
+						p.Fill(ui.Rect{X: r.X + r.W/2 - 3.5, Y: r.Y + r.H/2 - 3.5, W: 7, H: 7}, colIrisRoyal, 3.5)
 					})
 
 					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(28).FontWeight(600).TextColor(colInkPrimary).SingleLine()
@@ -732,16 +730,15 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 						})
 					}
 
-					// Tier-5 Smoked Rosewood-Black (#262133) Open button (R_Card = 12px)
+					// Tier-5 Royal Iris Gradient (#7B5EC2 -> #6448A8) Open button (R_Card = 12px)
 					openBtn := ui.Box(c.Key("welcome-open")).
 						Padding(11, 26).
-						Cursor(ui.CursorPointer).
+						Cursor(ui.CursorPointer)
+					openHovered := openBtn.Hovered()
+					openPressed := openBtn.Pressed()
+					openBtn.
 						Draw(func(p *ui.Painter, r ui.Rect) {
-							rad := radiusCard
-							p.Shadow(r, rad, 0, 10, 24, 0, ui.RGBA(38, 33, 51, 0.24))
-							p.Fill(r, colRosewood, rad)
-							inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
-							p.Stroke(inner, colRosewoodTop, max(rad-1, 0), 1)
+							drawPrimaryIrisButton(p, r, radiusCard, openHovered, openPressed)
 						}).
 						Children(func() {
 							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(13).FontWeight(500).TextColor(colGlassSolid).SingleLine()

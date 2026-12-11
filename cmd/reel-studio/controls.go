@@ -59,14 +59,24 @@ var (
 	colInkMuted     = ui.RGB(142, 140, 158)
 
 	// 5-Tier Iris / Lavender Accent System (strictly hierarchical, zero flat wash)
-	colIrisMist     = ui.Hex("#F3EFFA")                // Tier 1: Mist Lilac (light surfaces, hover fills)
-	colIrisSoft     = ui.Hex("#CFC2EA")                // Tier 2: Soft Lavender (structural hairlines, outer rings, subtle halos)
-	colIrisSoftGlow = ui.RGBA(207, 194, 234, 0.36)     // Tier 2: Diffused lavender glow
-	colIrisMid      = ui.Hex("#8E72C8")                // Tier 3: Morandi Iris (active slider fills, playhead needle, active clip edge)
-	colIrisDeep     = ui.Hex("#6B4FA8")                // Tier 4: Deep Iris (playhead cap, viewfinder L-brackets, active cue core, reset text)
-	colIrisDeepGlow = ui.RGBA(107, 79, 168, 0.30)      // Tier 4: Focused iris shadow
-	colRosewood     = ui.Hex("#262133")                // Tier 5: Smoked Rosewood-Black (primary CTA pills)
-	colRosewoodTop  = ui.RGBA(236, 228, 252, 0.24)     // Tier 5: Subtle lavender-white specular top rim
+	colIrisMist     = ui.Hex("#F3EFFA")            // Tier 1: Mist Lilac (light surfaces, hover fills)
+	colIrisSoft     = ui.Hex("#CFC2EA")            // Tier 2: Soft Lavender (structural hairlines, outer rings, subtle halos)
+	colIrisSoftGlow = ui.RGBA(207, 194, 234, 0.36) // Tier 2: Diffused lavender glow
+	colIrisMid      = ui.Hex("#8E72C8")            // Tier 3: Morandi Iris (active slider fills, playhead needle, active clip edge)
+	colIrisDeep     = ui.Hex("#6B4FA8")            // Tier 4: Deep Iris (playhead cap, viewfinder L-brackets, active cue core, reset text)
+	colIrisDeepGlow = ui.RGBA(107, 79, 168, 0.30)  // Tier 4: Focused iris shadow
+
+	// Tier 5: Royal Iris Gradient for primary CTA buttons (Export / Open Project)
+	colIrisCTATop      = ui.Hex("#7B5EC2")            // Normal top
+	colIrisCTABot      = ui.Hex("#6448A8")            // Normal bottom (>6:1 contrast with white)
+	colIrisCTAHoverTop = ui.Hex("#876BD0")            // Hover top
+	colIrisCTAHoverBot = ui.Hex("#6F53B6")            // Hover bottom
+	colIrisCTAPressed  = ui.Hex("#5A3F9B")            // Pressed fill
+	colIrisRoyal       = ui.Hex("#5C419E")            // Emblem aperture dot
+	colIrisCTARim      = ui.RGBA(243, 239, 250, 0.42) // 1px soft lavender top inner highlight
+	colIrisCTABorder   = ui.RGBA(92, 65, 158, 0.28)   // Crisp iris outer hairline
+	colIrisCTAShadow   = ui.RGBA(107, 79, 168, 0.26)  // Luminous iris diffused shadow (zero muddy black)
+	colIrisCTAContact  = ui.RGBA(92, 65, 158, 0.14)   // Soft contact shadow
 
 	colStatusGreen = ui.RGB(52, 199, 134)
 	colStatusAmber = ui.RGB(216, 154, 62)
@@ -81,6 +91,24 @@ func drawGlassIsland(p *ui.Painter, r ui.Rect, radius float32) {
 	p.Stroke(r, colHairlineLight, radius, 1)
 	inner := ui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: max(r.W-1.5, 0), H: max(r.H-1.5, 0)}
 	p.Stroke(inner, colGlassRim, max(radius-0.75, 0), 1.2)
+}
+
+// drawPrimaryIrisButton paints a luminous Royal Iris primary CTA with subtle vertical
+// gradient, soft iris diffused shadow, and 1px lavender inner highlight rim.
+func drawPrimaryIrisButton(p *ui.Painter, r ui.Rect, rad float32, hovered, pressed bool) {
+	p.Shadow(r, rad, 0, 8, 22, 0, colIrisCTAShadow)
+	p.Shadow(r, rad, 0, 2, 6, 0, colIrisCTAContact)
+	switch {
+	case pressed:
+		p.Fill(r, colIrisCTAPressed, rad)
+	case hovered:
+		p.FillGradient(r, ui.LinearGradient{From: colIrisCTAHoverTop, To: colIrisCTAHoverBot, Angle: 180}, rad)
+	default:
+		p.FillGradient(r, ui.LinearGradient{From: colIrisCTATop, To: colIrisCTABot, Angle: 180}, rad)
+	}
+	p.Stroke(r, colIrisCTABorder, rad, 1)
+	inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: max(r.W-2, 0), H: max(r.H-2, 0)}
+	p.Stroke(inner, colIrisCTARim, max(rad-1, 0), 1)
 }
 
 type sliderDragState struct {
