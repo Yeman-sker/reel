@@ -292,9 +292,10 @@ func cmdWindows(ctx context.Context, args []string) error {
 
 func cmdRecord(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("record", flag.ContinueOnError)
-	appName := fs.String("app", "", "target macOS application name (Application Composite Capture)")
+	appName := fs.String("app", "", "target macOS application name (ScreenCaptureKit background window capture)")
 	bundleID := fs.String("bundle-id", "", "target macOS bundle identifier")
 	pid := fs.Int("pid", 0, "target process ID")
+	windowID := fs.Uint("window-id", 0, "target macOS window ID (desktopIndependentWindow)")
 	regionStr := fs.String("region", "", "explicit capture region x,y,w,h")
 	durationStr := fs.String("duration", "5s", "recording duration (e.g. 5s, 10s)")
 	outDir := fs.String("out", "", "output Take Bundle directory")
@@ -317,6 +318,7 @@ func cmdRecord(ctx context.Context, args []string) error {
 	}
 
 	target := capture.RecordTarget{
+		WindowID: uint32(*windowID),
 		AppName:  *appName,
 		BundleID: *bundleID,
 		PID:      *pid,

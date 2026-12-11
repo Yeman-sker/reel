@@ -63,6 +63,7 @@ func ParseRegion(s string) (Region, error) {
 }
 
 type RecordTarget struct {
+	WindowID uint32  `json:"window_id,omitempty"`
 	AppName  string  `json:"app_name,omitempty"`
 	BundleID string  `json:"bundle_id,omitempty"`
 	PID      int     `json:"pid,omitempty"`
@@ -218,6 +219,45 @@ func (tr *TelemetryRecorder) Snapshot() ([]take.Event, []take.Marker) {
 	mks := make([]take.Marker, len(tr.markers))
 	copy(mks, tr.markers)
 	return evs, mks
+}
+
+// ResolveTargetWindow picks the primary matching window (exact WindowID if given,
+// otherwise preferring the largest on-screen window and falling back to off-space/background
+// windows matching PID / BundleID / AppName) for ScreenCaptureKit's desktopIndependentWindow.
+func ResolveTargetWindow(target RecordTarget, windows []WindowInfo) (WindowInfo, bool) {
+	var best WindowInfo
+	found := false
+	bestOnScreen := false
+	bestArea := -1.0
+	for _, w := range windows {
+		if w.W <= 0 || w.H <= 0 {
+			continue
+		}
+		if target.WindowID > 0 {
+			if w.WindowID == target.WindowID {
+				return w, true
+			}
+			continue
+		}
+		match := false
+		if target.PID > 0 && w.PID == target.PID {
+			match = true
+		} else if target.BundleID != "" && strings.EqualFold(w.BundleID, target.BundleID) {
+			match = true
+		} else if target.AppName != "" && strings.EqualFold(w.AppName, target.AppName) {
+			match = true
+		}
+		if match {
+			area := w.W * w.H
+			if !found || (w.OnScreen && !bestOnScreen) || (w.OnScreen == bestOnScreen && area > bestArea) {
+				best = w
+				bestOnScreen = w.OnScreen
+				bestArea = area
+				found = true
+			}
+		}
+	}
+	return best, found
 }
 
 // ResolveCompositeBounds computes the union bounding rect for an app/PID target,

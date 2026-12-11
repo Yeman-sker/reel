@@ -256,6 +256,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		var a struct {
 			OutDir   string            `json:"out_dir"`
 			TakeID   string            `json:"take_id"`
+			WindowID uint32            `json:"window_id"`
 			AppName  string            `json:"app_name"`
 			BundleID string            `json:"bundle_id"`
 			PID      int               `json:"pid"`
@@ -269,6 +270,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			OutDir: a.OutDir,
 			TakeID: a.TakeID,
 			Target: capture.RecordTarget{
+				WindowID: a.WindowID,
 				AppName:  a.AppName,
 				BundleID: a.BundleID,
 				PID:      a.PID,
@@ -349,9 +351,10 @@ func toolCatalog() []toolDef {
 			"codec":        str("Optional codec (default h264_videotoolbox)"),
 			"bitrate":      str("Optional video bitrate (default 14M)"),
 		}, "project_path", "out_path")},
-		{Name: "reel_record_start", Description: "Start a live macOS capture session with normalized pointer telemetry.", InputSchema: obj(map[string]any{
+		{Name: "reel_record_start", Description: "Start a zero-disturbance ScreenCaptureKit capture session (background window or region) with normalized pointer telemetry.", InputSchema: obj(map[string]any{
 			"out_dir":   str("Destination Take Bundle directory"),
 			"take_id":   str("Optional take id"),
+			"window_id": map[string]any{"type": "integer", "description": "Optional target macOS window_id"},
 			"app_name":  str("Target macOS app name"),
 			"bundle_id": str("Target macOS bundle identifier"),
 		}, "out_dir")},

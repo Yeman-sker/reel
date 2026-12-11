@@ -3,7 +3,8 @@
 package capture
 
 /*
-#cgo LDFLAGS: -framework CoreGraphics -framework CoreFoundation -framework ApplicationServices -framework AppKit
+#cgo CFLAGS: -fobjc-arc
+#cgo LDFLAGS: -framework ScreenCaptureKit -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework QuartzCore -framework CoreGraphics -framework CoreFoundation -framework ApplicationServices -framework AppKit
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdbool.h>
@@ -20,6 +21,9 @@ typedef struct {
 } ReelCGWindow;
 
 extern void reelBundleIDForPID(int pid, char *out, int outSize);
+extern void *reelSCKStartWindow(uint32_t windowID, const char *outPath, int fps, char *errBuf, int errBufLen);
+extern void *reelSCKStartRegion(double x, double y, double w, double h, const char *outPath, int fps, char *errBuf, int errBufLen);
+extern int reelSCKStop(void *handle, char *errBuf, int errBufLen);
 
 static bool reelHasScreenCapturePermission(void) {
 	return CGPreflightScreenCaptureAccess();
@@ -27,7 +31,7 @@ static bool reelHasScreenCapturePermission(void) {
 
 static int reelListWindows(ReelCGWindow *out, int maxCount) {
 	CFArrayRef list = CGWindowListCopyWindowInfo(
-		kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+		kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements,
 		kCGNullWindowID
 	);
 	if (!list) return 0;
@@ -53,7 +57,8 @@ static int reelListWindows(ReelCGWindow *out, int maxCount) {
 		w.y = bounds.origin.y;
 		w.w = bounds.size.width;
 		w.h = bounds.size.height;
-		w.on_screen = true;
+		CFBooleanRef onScreenRef = (CFBooleanRef)CFDictionaryGetValue(dict, kCGWindowIsOnscreen);
+		w.on_screen = (onScreenRef != NULL && CFBooleanGetValue(onScreenRef));
 
 		CFNumberRef idRef = (CFNumberRef)CFDictionaryGetValue(dict, kCGWindowNumber);
 		if (idRef) CFNumberGetValue(idRef, kCFNumberSInt32Type, &w.window_id);
@@ -91,17 +96,14 @@ static void reelCurrentPointer(double *x, double *y, bool *leftDown, bool *right
 import "C"
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
+	"unsafe"
 
 	"reel/pkg/take"
 )
@@ -136,19 +138,16 @@ func (d *DarwinCapturer) ListWindows(_ context.Context) ([]WindowInfo, error) {
 }
 
 type darwinSession struct {
-	id          string
-	cfg         RecordConfig
-	bounds      Region
-	videoPath   string
-	hasDuration bool
-	cmd         *exec.Cmd
-	stderr      bytes.Buffer
-	waitCh      chan error
-	telemetry   *TelemetryRecorder
-	stopPoll    chan struct{}
-	pollDone    chan struct{}
-	mu          sync.Mutex
-	stopped     bool
+	id        string
+	cfg       RecordConfig
+	bounds    Region
+	videoPath string
+	sckHandle unsafe.Pointer
+	telemetry *TelemetryRecorder
+	stopPoll  chan struct{}
+	pollDone  chan struct{}
+	mu        sync.Mutex
+	stopped   bool
 }
 
 func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSession, error) {
@@ -160,15 +159,6 @@ func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSe
 		}
 	}
 
-	windows, err := d.ListWindows(ctx)
-	if err != nil {
-		return nil, err
-	}
-	bounds, _, err := ResolveCompositeBounds(cfg.Target, windows)
-	if err != nil {
-		return nil, err
-	}
-
 	absOut, err := filepath.Abs(cfg.OutDir)
 	if err != nil {
 		return nil, err
@@ -178,44 +168,67 @@ func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSe
 		return nil, err
 	}
 	videoPath := filepath.Join(mediaDir, "video.mov")
-
-	regionArg := fmt.Sprintf("%d,%d,%d,%d",
-		int(math.Round(bounds.X)),
-		int(math.Round(bounds.Y)),
-		int(math.Round(bounds.W)),
-		int(math.Round(bounds.H)),
-	)
-
-	hasDuration := cfg.Duration > 0
-	args := []string{"-x", "-v", "-R", regionArg}
-	if hasDuration {
-		secs := max(int(math.Ceil(cfg.Duration.Seconds())), 1)
-		args = append(args, "-V", fmt.Sprintf("%d", secs))
+	fps := cfg.FPS
+	if fps <= 0 {
+		fps = 60
 	}
-	args = append(args, videoPath)
+
+	cOutPath := C.CString(videoPath)
+	defer C.free(unsafe.Pointer(cOutPath))
+
+	var errBuf [512]C.char
+	var handle unsafe.Pointer
+	var bounds Region
+
+	if cfg.Target.Region != nil && cfg.Target.Region.Valid() {
+		// Native ScreenCaptureKit display + sourceRect capture (zero UI popups)
+		bounds = *cfg.Target.Region
+		handle = C.reelSCKStartRegion(
+			C.double(bounds.X),
+			C.double(bounds.Y),
+			C.double(bounds.W),
+			C.double(bounds.H),
+			cOutPath,
+			C.int(fps),
+			&errBuf[0],
+			C.int(len(errBuf)),
+		)
+	} else {
+		// Native ScreenCaptureKit desktopIndependentWindow background capture:
+		// never steals focus, never raises the window, never records occluding foreground windows.
+		windows, err := d.ListWindows(ctx)
+		if err != nil {
+			return nil, err
+		}
+		win, ok := ResolveTargetWindow(cfg.Target, windows)
+		if !ok {
+			return nil, fmt.Errorf("capture: no window found matching target %+v", cfg.Target)
+		}
+		bounds = Region{X: win.X, Y: win.Y, W: win.W, H: win.H}
+		handle = C.reelSCKStartWindow(
+			C.uint32_t(win.WindowID),
+			cOutPath,
+			C.int(fps),
+			&errBuf[0],
+			C.int(len(errBuf)),
+		)
+	}
+
+	if handle == nil {
+		return nil, fmt.Errorf("capture: ScreenCaptureKit start failed: %s", C.GoString(&errBuf[0]))
+	}
 
 	started := time.Now()
 	sess := &darwinSession{
-		id:          fmt.Sprintf("rec-%d", started.UnixNano()),
-		cfg:         cfg,
-		bounds:      bounds,
-		videoPath:   videoPath,
-		hasDuration: hasDuration,
-		waitCh:      make(chan error, 1),
-		telemetry:   NewTelemetryRecorder(bounds, started),
-		stopPoll:    make(chan struct{}),
-		pollDone:    make(chan struct{}),
+		id:        fmt.Sprintf("rec-%d", started.UnixNano()),
+		cfg:       cfg,
+		bounds:    bounds,
+		videoPath: videoPath,
+		sckHandle: handle,
+		telemetry: NewTelemetryRecorder(bounds, started),
+		stopPoll:  make(chan struct{}),
+		pollDone:  make(chan struct{}),
 	}
-
-	cmd := exec.Command("/usr/sbin/screencapture", args...)
-	cmd.Stderr = &sess.stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("capture: start macOS screencapture: %w", err)
-	}
-	sess.cmd = cmd
-	go func() {
-		sess.waitCh <- cmd.Wait()
-	}()
 
 	go sess.pollTelemetry()
 	return sess, nil
@@ -273,48 +286,22 @@ func (s *darwinSession) Stop(ctx context.Context) (*take.Bundle, error) {
 		return nil, fmt.Errorf("capture: session %s already stopped", s.id)
 	}
 	s.stopped = true
+	handle := s.sckHandle
+	s.sckHandle = nil
 	s.mu.Unlock()
 
 	close(s.stopPoll)
 	<-s.pollDone
 
-	var waitErr error
-	if s.cmd != nil && s.cmd.Process != nil {
-		if s.hasDuration {
-			// Fixed-duration mode (-V <secs>): let screencapture finish its countdown
-			// and flush the QuickTime moov atom naturally; interrupting -V early drops the file.
-			timeout := max(s.cfg.Duration+10*time.Second, 15*time.Second)
-			select {
-			case waitErr = <-s.waitCh:
-			case <-ctx.Done():
-				_ = s.cmd.Process.Signal(syscall.SIGINT)
-				select {
-				case waitErr = <-s.waitCh:
-				case <-time.After(3 * time.Second):
-					_ = s.cmd.Process.Kill()
-					waitErr = <-s.waitCh
-				}
-			case <-time.After(timeout):
-				_ = s.cmd.Process.Kill()
-				waitErr = <-s.waitCh
-			}
-		} else {
-			// Async Start/Stop mode (no -V): SIGINT tells screencapture to flush moov and exit cleanly.
-			_ = s.cmd.Process.Signal(syscall.SIGINT)
-			select {
-			case waitErr = <-s.waitCh:
-			case <-time.After(10 * time.Second):
-				_ = s.cmd.Process.Kill()
-				waitErr = <-s.waitCh
-			}
+	if handle != nil {
+		var errBuf [512]C.char
+		rc := C.reelSCKStop(handle, &errBuf[0], C.int(len(errBuf)))
+		if rc != 0 {
+			return nil, fmt.Errorf("capture: ScreenCaptureKit stop failed: %s", C.GoString(&errBuf[0]))
 		}
 	}
 
 	if _, statErr := os.Stat(s.videoPath); statErr != nil {
-		stderrMsg := strings.TrimSpace(s.stderr.String())
-		if stderrMsg != "" || waitErr != nil {
-			return nil, fmt.Errorf("capture: screencapture failed to produce %s (waitErr=%v, stderr=%q): %w", s.videoPath, waitErr, stderrMsg, statErr)
-		}
 		return nil, fmt.Errorf("capture: recorded video missing %s: %w", s.videoPath, statErr)
 	}
 
