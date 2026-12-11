@@ -3,6 +3,8 @@ package theme
 import (
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -24,6 +26,38 @@ func RGBA(r, g, b, a uint8) Color {
 
 func RGB(r, g, b uint8) Color {
 	return Color{R: r, G: g, B: b, A: 255}
+}
+
+func ParseHexColor(hex string) (Color, bool) {
+	s := strings.TrimPrefix(strings.TrimSpace(hex), "#")
+	if len(s) != 6 && len(s) != 8 {
+		return Color{}, false
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return Color{}, false
+	}
+	if len(s) == 6 {
+		return RGBA(uint8(v>>16), uint8((v>>8)&0xff), uint8(v&0xff), 255), true
+	}
+	return RGBA(uint8(v>>24), uint8((v>>16)&0xff), uint8((v>>8)&0xff), uint8(v&0xff)), true
+}
+
+// WithAccent returns a copy of Pack harmonized to a product's accent color.
+func (p Pack) WithAccent(accent Color) Pack {
+	out := p
+	out.Stage.Accent = accent
+	out.Stage.AccentSoft = RGBA(accent.R, accent.G, accent.B, 42)
+	if out.Stage.DarkAppearance {
+		out.Stage.GlowColor = RGBA(accent.R, accent.G, accent.B, 255)
+	} else {
+		// Soft pastel mix with warm white for Kyoto Paper glow
+		r := uint8((int(accent.R)*45 + 245*55) / 100)
+		g := uint8((int(accent.G)*45 + 244*55) / 100)
+		b := uint8((int(accent.B)*45 + 240*55) / 100)
+		out.Stage.GlowColor = RGBA(r, g, b, 255)
+	}
+	return out
 }
 
 func (c Color) Vec4() [4]float32 {

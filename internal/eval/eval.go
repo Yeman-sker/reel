@@ -21,8 +21,9 @@ type Options struct {
 }
 
 type stageCacheKey struct {
-	themeID string
-	w, h    int
+	themeID   string
+	accentHex string
+	w, h      int
 }
 
 type Evaluator struct {
@@ -87,8 +88,8 @@ func (e *Evaluator) getSource(seg *renderir.SegmentClip, fps renderir.Rational) 
 	return src, nil
 }
 
-func (e *Evaluator) getStageBitmap(pack theme.Pack, w, h int) *ui.Bitmap {
-	key := stageCacheKey{themeID: pack.ID, w: w, h: h}
+func (e *Evaluator) getStageBitmap(pack theme.Pack, accentHex string, w, h int) *ui.Bitmap {
+	key := stageCacheKey{themeID: pack.ID, accentHex: accentHex, w: w, h: h}
 	e.mu.Lock()
 	if bm, ok := e.stageCache[key]; ok {
 		e.mu.Unlock()
@@ -175,7 +176,7 @@ func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame 
 		}
 		localFrames := frame - c.StartFrame
 		localMs := tl.FPS.FrameToMs(localFrames)
-		sourceMs := c.Segment.SourceInMs + int64(math.Round(float64(localMs)*c.Segment.PlaybackRate))
+		sourceMs := c.Segment.OutputMsToSourceMs(float64(localMs))
 		rgba, err := src.FrameAt(ctx, sourceMs)
 		if err != nil {
 			return nil, fmt.Errorf("eval: decode frame %d (source %dms) for clip %q: %w", frame, sourceMs, c.ID, err)
@@ -183,7 +184,19 @@ func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame 
 		segBitmaps[c.ID] = ui.NewBitmap(rgba)
 	}
 
-	stageBM := e.getStageBitmap(pack, tl.Width, tl.Height)
+	// Resolve per-segment product accent color for stage backdrop harmonization
+	activeAccent := ""
+	stagePack := pack
+	if len(activeClips) > 0 {
+		topClip := activeClips[len(activeClips)-1]
+		if topClip.Segment != nil && topClip.Segment.AccentColor != "" {
+			if col, ok := theme.ParseHexColor(topClip.Segment.AccentColor); ok {
+				stagePack = pack.WithAccent(col)
+				activeAccent = topClip.Segment.AccentColor
+			}
+		}
+	}
+	stageBM := e.getStageBitmap(stagePack, activeAccent, tl.Width, tl.Height)
 
 	// Render full frame via mygo/ui
 	out := ui.Render(func(c *ui.Context) {
@@ -239,6 +252,24 @@ func drawTransitionPair(
 		shift := float32(t) * stage.W
 		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t*0.35), -shift*0.4)
 		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(smoothstep(0, 0.35, t)), stage.W-shift)
+	case "slide_push":
+		// Spring-eased cinematic horizontal push: outgoing pushes left while incoming pushes cleanly in from right
+		springT := clamp01(EvalSpring(t*0.9, pack.Motion.OverlaySpring))
+		shift := float32(springT) * stage.W
+		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1.0-0.18*springT), -shift)
+		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], 1.0, stage.W-shift)
+	case "zoom_cut":
+		// Energetic keynote zoom-in transition: outgoing zooms subtly forward & fades, incoming settles into 1.0x
+		springT := clamp01(EvalSpring(t*0.95, pack.Motion.OverlaySpring))
+		outScale := float32(1.0 + 0.08*springT)
+		inScale := float32(0.92 + 0.08*springT)
+		cx, cy := stage.W*0.5, stage.H*0.5
+		p.Transform(ui.Scaling(outScale, outScale), cx, cy, func() {
+			drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1.0-t), 0)
+		})
+		p.Transform(ui.Scaling(inScale, inScale), cx, cy, func() {
+			drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(t), 0)
+		})
 	default:
 		// crossfade / zoom_blur
 		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t), 0)
@@ -407,6 +438,11 @@ func drawSegment(
 	clipAlpha float32,
 ) {
 	seg := clip.Segment
+	if seg.AccentColor != "" {
+		if col, ok := theme.ParseHexColor(seg.AccentColor); ok {
+			pack = pack.WithAccent(col)
+		}
+	}
 	fps := tl.FPS.FPS()
 	cam := evalCameraState(seg, fps, pack.Motion.CameraSpring, frame)
 
@@ -474,18 +510,23 @@ func drawSegment(
 
 		// Subtle inner top highlight
 		p.Stroke(fr, toUIColor(pack.Frame.InnerHighlight, 0.45*a), radius, 1)
+
+		// Telemetry visuals inside the clipped window frame: click ripples + smooth vector cursor
+		drawClickRipples(p, seg, crop, fr, pack, frame, clipAlpha)
+		drawVectorCursor(p, seg, crop, fr, frame, clipAlpha)
 	})
 
 	// Crisp outer 1px hairline border
 	p.Stroke(fr, toUIColor(pack.Frame.BorderColor, a), radius, float32(pack.Frame.BorderWidth))
 
-	// Draw active Callout overlays
+	// Draw active Callout overlays (bottom / bottom_left) and Keystroke HUD (bottom_right)
 	for _, co := range seg.Callouts {
 		if frame < co.StartFrame || frame >= co.EndFrame {
 			continue
 		}
 		drawCallout(p, stage, pack, fps, frame, co, clipAlpha)
 	}
+	drawKeystrokeHUDs(p, stage, pack, fps, frame, seg.KeystrokeHUDs, clipAlpha)
 }
 
 // ComputeCameraCrop returns the clamped source pixel rect visible at (focusX, focusY, zoom).

@@ -88,10 +88,15 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 		H: float64(h) * (1 - 2*pack.Stage.SafeMarginY),
 	}
 
-	// Pass 1: Anchor Resolution (flattens recursive Sequence nodes)
-	flatNodes := flattenNodes(in.Project.Composition)
+	// Pass 1: Anchor Resolution (flattens recursive Sequence & external SequenceRef nodes)
+	visited := make(map[string]bool)
+	flatNodes, err := expandNodes(in.Project.Composition, in.BaseDir, takes, visited, &diags, "")
+	if err != nil {
+		return nil, err
+	}
+	grid := buildBeatGrid(in.Project)
 	env := anchorEnv{
-		bpm:        in.Project.BPM,
+		bpm:        grid.bpm,
 		allTakes:   takes,
 		nodeBounds: make(map[string][2]int64),
 	}
@@ -149,7 +154,39 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			}
 		}
 
-		durMs := resolveNodeDurationMs(node, curTake)
+		// Optional BeatGrid cut snapping for segments & transitions
+		if (grid.snapCuts || node.SnapToBeat) && env.hasPrev && startMs > 0 {
+			minAllowed := env.prevStartMs + 200
+			if snapped, changed := grid.snap(startMs, minAllowed); changed {
+				startMs = snapped
+			}
+		}
+
+		// Compute segment duration (integrating SpeedRamps if present)
+		var speedSegs []renderir.SpeedSegment
+		var durMs int64
+		if node.Kind == authoring.NodeSegment && node.Segment != nil && len(node.Segment.SpeedRamps) > 0 {
+			srcEnd := node.Segment.OutMs
+			if srcEnd <= node.Segment.InMs {
+				if curTake != nil && curTake.Manifest.Source.DurationMs > node.Segment.InMs {
+					srcEnd = curTake.Manifest.Source.DurationMs
+				} else if node.DurationMs > 0 {
+					srcEnd = node.Segment.InMs + node.DurationMs
+				} else {
+					srcEnd = node.Segment.InMs + 2500
+				}
+			}
+			rate := node.Segment.PlaybackRate
+			if rate <= 0 {
+				rate = 1.0
+			}
+			speedSegs, durMs = compileSpeedRamp(node.Segment.InMs, srcEnd, rate, node.Segment.SpeedRamps)
+			if durMs <= 0 {
+				durMs = resolveNodeDurationMs(node, curTake)
+			}
+		} else {
+			durMs = resolveNodeDurationMs(node, curTake)
+		}
 		endMs := startMs + durMs
 
 		if startMs < 0 {
@@ -212,19 +249,38 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 
 			// Pass 2: Camera & Layout Solver
 			frameRect := fitRect(curTake.Manifest.Source.Width, curTake.Manifest.Source.Height, safeArea)
-			segClip := &renderir.SegmentClip{
-				TakeID:       curTake.Manifest.ID,
-				TakeDir:      curTake.Dir,
-				SourcePath:   curTake.MediaPath(),
-				SourceKind:   curTake.Manifest.Source.Kind,
-				SourceWidth:  curTake.Manifest.Source.Width,
-				SourceHeight: curTake.Manifest.Source.Height,
-				SourceInMs:   node.Segment.InMs,
-				PlaybackRate: rate,
-				FrameRect:    frameRect,
-				CornerRadius: pack.Frame.CornerRadius,
-				Scale:        1.0,
+			accentColor := ""
+			if resolveBoolFlag(node.Segment.UseProductAccent, in.Project.UseProductAccent, true) &&
+				curTake.Manifest.Product != nil && curTake.Manifest.Product.AccentColor != "" {
+				accentColor = curTake.Manifest.Product.AccentColor
 			}
+			segClip := &renderir.SegmentClip{
+				TakeID:        curTake.Manifest.ID,
+				TakeDir:       curTake.Dir,
+				SourcePath:    curTake.MediaPath(),
+				SourceKind:    curTake.Manifest.Source.Kind,
+				SourceWidth:   curTake.Manifest.Source.Width,
+				SourceHeight:  curTake.Manifest.Source.Height,
+				SourceInMs:    node.Segment.InMs,
+				PlaybackRate:  rate,
+				SpeedSegments: speedSegs,
+				AccentColor:   accentColor,
+				FrameRect:     frameRect,
+				CornerRadius:  pack.Frame.CornerRadius,
+				Scale:         1.0,
+			}
+
+			// Compile Telemetry -> Visuals (smoothed cursor, click ripples, keystroke HUD)
+			compileTelemetryVisuals(
+				curTake,
+				segClip,
+				startFrame,
+				endFrame,
+				fps,
+				resolveBoolFlag(node.Segment.ShowCursor, in.Project.ShowCursor, true),
+				resolveBoolFlag(node.Segment.ShowRipples, in.Project.ShowRipples, true),
+				resolveBoolFlag(node.Segment.ShowKeystrokes, in.Project.ShowKeystrokes, true),
+			)
 
 			// Solve Camera Cues
 			for idx, cue := range node.Segment.Camera {
@@ -816,6 +872,14 @@ func buildSemanticSamples(tl *renderir.Timeline) []renderir.SamplePoint {
 			for _, co := range c.Segment.Callouts {
 				coMid := co.StartFrame + (co.EndFrame-co.StartFrame)/2
 				add(co.ID, co.Title, renderir.SampleCallout, coMid)
+			}
+			if len(c.Segment.ClickRipples) > 0 {
+				rip := c.Segment.ClickRipples[0]
+				add(c.ID+".ripple", "Click Ripple", renderir.SampleCursorRipple, rip.Frame+max(rip.DurationFrames/3, 2))
+			}
+			if len(c.Segment.KeystrokeHUDs) > 0 {
+				kh := c.Segment.KeystrokeHUDs[0]
+				add(c.ID+".keys", kh.Keys, renderir.SampleKeystroke, kh.StartFrame+(kh.EndFrame-kh.StartFrame)/2)
 			}
 		}
 	}

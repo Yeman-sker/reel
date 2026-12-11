@@ -4,7 +4,7 @@ Deterministic product demo and showreel rendering engine built in Go on top of [
 
 Reel separates raw capture assets (**Take Bundles**) from declarative edit scripts (**`project.reel.json`**) and deterministic frame-quantized timelines (**Render IR**), enabling AI agents and developers to produce keynote-grade 1080p/60fps product videos, high-resolution stills, and sub-second semantic contact sheets.
 
-## Features (Milestone 1 + Milestone 2 + Milestone 3)
+## Features (Milestone 1 – Milestone 4)
 
 - **Immutable Take Bundles (`pkg/take`)**: Self-contained directory format (`manifest.json`, `media/`, `telemetry/events.jsonl`, `telemetry/markers.json`, `proxy/contact-sheet.jpg`) supporting static screenshots and MP4/MOV video streams with normalized `[0,1]×[0,1]` telemetry and optional `ui_bounds`.
 - **Standard JSON Authoring IR (`pkg/authoring`)**: Frame-rate-independent logical timing and relative anchors (`marker("share-drawer") + 200ms`, `prev.end - 300ms`, `beat(16)`), recursive composition (`title_card`, `segment`, `transition`, `sequence`), multi-track `audio_tracks` (`bgm` / `sfx` / `voiceover`, fade-in/out, loop), and stable-ID declarative `overrides`.
@@ -27,6 +27,10 @@ Reel separates raw capture assets (**Take Bundles**) from declarative edit scrip
   - 100% shares `internal/engine` with zero duplicated business logic; exposes 11 symmetric tools including live `reel_record_start` / `reel_record_mark` / `reel_record_stop`.
 - **Native MyGo Refinement Workbench (`cmd/reel-studio`, `internal/studio`)**:
   - Thin macOS native dark-graphite workbench over `internal/compiler` + `internal/eval` with LRU-cached live viewport, `Space` / `←` / `→` transport controls, clickable semantic track strip (`TitleCard` / `Segment` / `Camera Cue` / `Callout`), restrained focus-guide overlay, one-click `Theme Pack` & `Aspect` switching, declarative `overrides[nodeID]` inspector (atomically persisted to `project.reel.json` and recompiled live), and non-blocking `Export Still` / `Preview Sheet` / `Export MP4`.
+- **Telemetry-Driven Visuals, Cinematic Motion & Multi-Product Showreel (Milestone 4)**:
+  - **Telemetry → Visuals**: Critically-damped spring-smoothed vector macOS cursor (with click-press bounce and idle fade-out), dual-ring accent click ripples, and frosted bottom-right keystroke HUD pills (`⌘E`, `Space`, etc.) that never collide with bottom-left Callouts.
+  - **Cinematic Transitions & `SpeedRamp`**: Deterministic `slide_push` and `zoom_cut` transitions plus piecewise-integrated `speed_ramps` (`outputFrame -> sourceTimeMs`) that automatically adjust segment duration and downstream anchors.
+  - **Multi-Product Showreel**: Recursive `sequence_ref` sub-project embedding with cycle detection (`SEQUENCE_REF_CYCLE`), automatic per-segment `Product.AccentColor` theme harmonization (`stage glow`, `click ripples`, `callout accent`, `keystroke HUD`), and `beat_grid` cut snapping (`bpm` + `offset_ms` or explicit `beats_ms[]`).
 
 ## CLI Quick Reference
 

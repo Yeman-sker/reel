@@ -85,20 +85,85 @@ type CalloutClip struct {
 	Position   string `json:"position"`
 }
 
+type SpeedSegment struct {
+	OutStartMs float64 `json:"out_start_ms"`
+	OutEndMs   float64 `json:"out_end_ms"`
+	SrcStartMs float64 `json:"src_start_ms"`
+	SrcEndMs   float64 `json:"src_end_ms"`
+	Rate       float64 `json:"rate"`
+}
+
+type CursorPoint struct {
+	Frame      int     `json:"frame"`
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+	Opacity    float64 `json:"opacity"`
+	PressScale float64 `json:"press_scale"`
+}
+
+type ClickRipple struct {
+	Frame          int     `json:"frame"`
+	DurationFrames int     `json:"duration_frames"`
+	X              float64 `json:"x"`
+	Y              float64 `json:"y"`
+}
+
+type KeystrokeHUD struct {
+	StartFrame int    `json:"start_frame"`
+	EndFrame   int    `json:"end_frame"`
+	Keys       string `json:"keys"`
+}
+
 type SegmentClip struct {
-	TakeID       string           `json:"take_id"`
-	TakeDir      string           `json:"take_dir"`
-	SourcePath   string           `json:"source_path"`
-	SourceKind   take.SourceKind  `json:"source_kind"`
-	SourceWidth  int              `json:"source_width"`
-	SourceHeight int              `json:"source_height"`
-	SourceInMs   int64            `json:"source_in_ms"`
-	PlaybackRate float64          `json:"playback_rate"`
-	FrameRect    Rect             `json:"frame_rect"`
-	CornerRadius float64          `json:"corner_radius"`
-	Scale        float64          `json:"scale"`
-	CameraTrack  []CameraKeyframe `json:"camera_track,omitempty"`
-	Callouts     []CalloutClip    `json:"callouts,omitempty"`
+	TakeID        string           `json:"take_id"`
+	TakeDir       string           `json:"take_dir"`
+	SourcePath    string           `json:"source_path"`
+	SourceKind    take.SourceKind  `json:"source_kind"`
+	SourceWidth   int              `json:"source_width"`
+	SourceHeight  int              `json:"source_height"`
+	SourceInMs    int64            `json:"source_in_ms"`
+	PlaybackRate  float64          `json:"playback_rate"`
+	SpeedSegments []SpeedSegment   `json:"speed_segments,omitempty"`
+	AccentColor   string           `json:"accent_color,omitempty"`
+	FrameRect     Rect             `json:"frame_rect"`
+	CornerRadius  float64          `json:"corner_radius"`
+	Scale         float64          `json:"scale"`
+	CameraTrack   []CameraKeyframe `json:"camera_track,omitempty"`
+	Callouts      []CalloutClip    `json:"callouts,omitempty"`
+	CursorTrack   []CursorPoint    `json:"cursor_track,omitempty"`
+	ClickRipples  []ClickRipple    `json:"click_ripples,omitempty"`
+	KeystrokeHUDs []KeystrokeHUD   `json:"keystroke_huds,omitempty"`
+}
+
+// OutputMsToSourceMs maps segment-local output milliseconds to source media milliseconds
+// using piecewise SpeedSegments when present, or linear PlaybackRate otherwise.
+func (s *SegmentClip) OutputMsToSourceMs(localOutMs float64) int64 {
+	if localOutMs < 0 {
+		localOutMs = 0
+	}
+	if len(s.SpeedSegments) > 0 {
+		for _, seg := range s.SpeedSegments {
+			if localOutMs <= seg.OutEndMs || seg == s.SpeedSegments[len(s.SpeedSegments)-1] {
+				span := seg.OutEndMs - seg.OutStartMs
+				if span <= 0 {
+					return int64(math.Round(seg.SrcStartMs))
+				}
+				t := (localOutMs - seg.OutStartMs) / span
+				if t < 0 {
+					t = 0
+				}
+				if t > 1 {
+					t = 1
+				}
+				return int64(math.Round(seg.SrcStartMs + t*(seg.SrcEndMs-seg.SrcStartMs)))
+			}
+		}
+	}
+	rate := s.PlaybackRate
+	if rate <= 0 {
+		rate = 1.0
+	}
+	return s.SourceInMs + int64(math.Round(localOutMs*rate))
 }
 
 type Clip struct {
@@ -134,12 +199,14 @@ type AudioClip struct {
 type SampleKind string
 
 const (
-	SampleTitle      SampleKind = "title"
-	SampleCameraPeak SampleKind = "camera_peak"
-	SampleCallout    SampleKind = "callout"
-	SampleTransition SampleKind = "transition"
-	SampleSegment    SampleKind = "segment"
-	SampleEnd        SampleKind = "end"
+	SampleTitle        SampleKind = "title"
+	SampleCameraPeak   SampleKind = "camera_peak"
+	SampleCallout      SampleKind = "callout"
+	SampleCursorRipple SampleKind = "cursor_ripple"
+	SampleKeystroke    SampleKind = "keystroke"
+	SampleTransition   SampleKind = "transition"
+	SampleSegment      SampleKind = "segment"
+	SampleEnd          SampleKind = "end"
 )
 
 type SamplePoint struct {

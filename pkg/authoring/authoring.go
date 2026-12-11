@@ -54,10 +54,11 @@ func (o OutputSpec) Resolved() (w, h, fpsNum, fpsDen int) {
 type NodeKind string
 
 const (
-	NodeTitleCard  NodeKind = "title_card"
-	NodeSegment    NodeKind = "segment"
-	NodeTransition NodeKind = "transition"
-	NodeSequence   NodeKind = "sequence"
+	NodeTitleCard   NodeKind = "title_card"
+	NodeSegment     NodeKind = "segment"
+	NodeTransition  NodeKind = "transition"
+	NodeSequence    NodeKind = "sequence"
+	NodeSequenceRef NodeKind = "sequence_ref"
 )
 
 type TitleCardSpec struct {
@@ -87,13 +88,24 @@ type CalloutSpec struct {
 	Position   string `json:"position,omitempty"`
 }
 
+type SpeedRampSpec struct {
+	FromMs int64   `json:"from_ms"`
+	ToMs   int64   `json:"to_ms"`
+	Rate   float64 `json:"rate"`
+}
+
 type SegmentSpec struct {
-	Take         string        `json:"take"`
-	InMs         int64         `json:"in_ms,omitempty"`
-	OutMs        int64         `json:"out_ms,omitempty"`
-	PlaybackRate float64       `json:"playback_rate,omitempty"`
-	Camera       []CameraCue   `json:"camera,omitempty"`
-	Callouts     []CalloutSpec `json:"callouts,omitempty"`
+	Take             string          `json:"take"`
+	InMs             int64           `json:"in_ms,omitempty"`
+	OutMs            int64           `json:"out_ms,omitempty"`
+	PlaybackRate     float64         `json:"playback_rate,omitempty"`
+	SpeedRamps       []SpeedRampSpec `json:"speed_ramps,omitempty"`
+	ShowCursor       *bool           `json:"show_cursor,omitempty"`
+	ShowRipples      *bool           `json:"show_ripples,omitempty"`
+	ShowKeystrokes   *bool           `json:"show_keystrokes,omitempty"`
+	UseProductAccent *bool           `json:"use_product_accent,omitempty"`
+	Camera           []CameraCue     `json:"camera,omitempty"`
+	Callouts         []CalloutSpec   `json:"callouts,omitempty"`
 }
 
 type TransitionStyle string
@@ -101,7 +113,9 @@ type TransitionStyle string
 const (
 	TransitionCrossfade TransitionStyle = "crossfade"
 	TransitionSlideLeft TransitionStyle = "slide_left"
+	TransitionSlidePush TransitionStyle = "slide_push"
 	TransitionZoomBlur  TransitionStyle = "zoom_blur"
+	TransitionZoomCut   TransitionStyle = "zoom_cut"
 )
 
 type TransitionSpec struct {
@@ -113,15 +127,29 @@ type SequenceSpec struct {
 	Children []Node `json:"children"`
 }
 
+type SequenceRefSpec struct {
+	Path string `json:"path"`
+}
+
 type Node struct {
-	ID         string          `json:"id"`
-	Kind       NodeKind        `json:"kind"`
-	Start      string          `json:"start,omitempty"`
-	DurationMs int64           `json:"duration_ms,omitempty"`
-	TitleCard  *TitleCardSpec  `json:"title_card,omitempty"`
-	Segment    *SegmentSpec    `json:"segment,omitempty"`
-	Transition *TransitionSpec `json:"transition,omitempty"`
-	Sequence   *SequenceSpec   `json:"sequence,omitempty"`
+	ID          string           `json:"id"`
+	Kind        NodeKind         `json:"kind"`
+	Start       string           `json:"start,omitempty"`
+	DurationMs  int64            `json:"duration_ms,omitempty"`
+	SnapToBeat  bool             `json:"snap_to_beat,omitempty"`
+	TitleCard   *TitleCardSpec   `json:"title_card,omitempty"`
+	Segment     *SegmentSpec     `json:"segment,omitempty"`
+	Transition  *TransitionSpec  `json:"transition,omitempty"`
+	Sequence    *SequenceSpec    `json:"sequence,omitempty"`
+	SequenceRef *SequenceRefSpec `json:"sequence_ref,omitempty"`
+}
+
+type BeatGridSpec struct {
+	BPM             float64 `json:"bpm,omitempty"`
+	OffsetMs        int64   `json:"offset_ms,omitempty"`
+	BeatsMs         []int64 `json:"beats_ms,omitempty"`
+	SnapToleranceMs int64   `json:"snap_tolerance_ms,omitempty"`
+	SnapCuts        bool    `json:"snap_cuts,omitempty"`
 }
 
 type AudioTrack struct {
@@ -149,16 +177,21 @@ type NodeOverride struct {
 }
 
 type Project struct {
-	SchemaVersion int                     `json:"schema_version"`
-	ID            string                  `json:"id"`
-	Title         string                  `json:"title"`
-	Theme         string                  `json:"theme,omitempty"`
-	BPM           float64                 `json:"bpm,omitempty"`
-	Output        OutputSpec              `json:"output"`
-	Takes         map[string]string       `json:"takes"`
-	Composition   []Node                  `json:"composition"`
-	AudioTracks   []AudioTrack            `json:"audio_tracks,omitempty"`
-	Overrides     map[string]NodeOverride `json:"overrides,omitempty"`
+	SchemaVersion    int                     `json:"schema_version"`
+	ID               string                  `json:"id"`
+	Title            string                  `json:"title"`
+	Theme            string                  `json:"theme,omitempty"`
+	BPM              float64                 `json:"bpm,omitempty"`
+	BeatGrid         *BeatGridSpec           `json:"beat_grid,omitempty"`
+	ShowCursor       *bool                   `json:"show_cursor,omitempty"`
+	ShowRipples      *bool                   `json:"show_ripples,omitempty"`
+	ShowKeystrokes   *bool                   `json:"show_keystrokes,omitempty"`
+	UseProductAccent *bool                   `json:"use_product_accent,omitempty"`
+	Output           OutputSpec              `json:"output"`
+	Takes            map[string]string       `json:"takes"`
+	Composition      []Node                  `json:"composition"`
+	AudioTracks      []AudioTrack            `json:"audio_tracks,omitempty"`
+	Overrides        map[string]NodeOverride `json:"overrides,omitempty"`
 }
 
 func (p *Project) Validate() error {
@@ -221,6 +254,10 @@ func validateNodes(nodes []Node, seen map[string]struct{}) error {
 			}
 			if err := validateNodes(n.Sequence.Children, seen); err != nil {
 				return err
+			}
+		case NodeSequenceRef:
+			if n.SequenceRef == nil || strings.TrimSpace(n.SequenceRef.Path) == "" {
+				return fmt.Errorf("authoring: sequence_ref node %q missing sequence_ref.path", n.ID)
 			}
 		default:
 			return fmt.Errorf("authoring: node %q unknown kind %q", n.ID, n.Kind)
