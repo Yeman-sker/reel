@@ -616,7 +616,7 @@ func (c *Controller) ExportStill(ctx context.Context, outPath string) error {
 		return err
 	}
 	c.mu.Lock()
-	c.ExportStatus = fmt.Sprintf("Saved still -> %s", filepath.Base(outPath))
+	c.ExportStatus = fmt.Sprintf("已导出 Still 封面 · %s", filepath.Base(outPath))
 	c.mu.Unlock()
 	return nil
 }
@@ -633,7 +633,7 @@ func (c *Controller) ExportPreviewSheet(ctx context.Context, outPath string) err
 		return err
 	}
 	c.mu.Lock()
-	c.ExportStatus = fmt.Sprintf("Saved preview sheet -> %s", filepath.Base(outPath))
+	c.ExportStatus = fmt.Sprintf("已生成 Preview Sheet · %s", filepath.Base(outPath))
 	c.mu.Unlock()
 	return nil
 }
@@ -647,7 +647,7 @@ func (c *Controller) ExportMP4Async(outPath string, onNotify func()) {
 	tl := c.Timeline
 	c.Exporting = true
 	c.ExportProgress = 0
-	c.ExportStatus = "Rendering MP4..."
+	c.ExportStatus = "正在导出 MP4…"
 	c.mu.Unlock()
 	if onNotify != nil {
 		onNotify()
@@ -658,7 +658,7 @@ func (c *Controller) ExportMP4Async(outPath string, onNotify func()) {
 		if err != nil {
 			c.mu.Lock()
 			c.Exporting = false
-			c.ExportStatus = fmt.Sprintf("Export error: %v", err)
+			c.ExportStatus = fmt.Sprintf("导出失败：%v", err)
 			c.mu.Unlock()
 			if onNotify != nil {
 				onNotify()
@@ -675,7 +675,7 @@ func (c *Controller) ExportMP4Async(outPath string, onNotify func()) {
 				if done%10 == 0 || done == total {
 					c.mu.Lock()
 					c.ExportProgress = float64(done) / float64(max(total, 1))
-					c.ExportStatus = fmt.Sprintf("Exporting MP4 %d/%d (%.0f%%)", done, total, c.ExportProgress*100)
+					c.ExportStatus = fmt.Sprintf("导出 MP4 中 %d/%d (%.0f%%)", done, total, c.ExportProgress*100)
 					c.mu.Unlock()
 					if onNotify != nil {
 						onNotify()
@@ -687,10 +687,10 @@ func (c *Controller) ExportMP4Async(outPath string, onNotify func()) {
 		c.mu.Lock()
 		c.Exporting = false
 		if err != nil {
-			c.ExportStatus = fmt.Sprintf("Export error: %v", err)
+			c.ExportStatus = fmt.Sprintf("导出失败：%v", err)
 		} else {
 			c.ExportProgress = 1
-			c.ExportStatus = fmt.Sprintf("Exported %s (%.1f MB)", filepath.Base(stats.OutPath), float64(stats.FileBytes)/(1024*1024))
+			c.ExportStatus = fmt.Sprintf("MP4 导出完成 · %s (%.1f MB)", filepath.Base(stats.OutPath), float64(stats.FileBytes)/(1024*1024))
 		}
 		c.mu.Unlock()
 		if onNotify != nil {

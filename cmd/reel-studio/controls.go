@@ -4,7 +4,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Luminous Pearl Liquid Glass design tokens
+// Luminous Pearl Liquid Glass design tokens & macOS CJK/Latin typography
+const (
+	fontUI      = "PingFang SC, SF Pro Text, -apple-system, Hiragino Sans GB"
+	fontDisplay = "SF Pro Display, PingFang SC, -apple-system, Hiragino Sans GB"
+	fontMono    = "SF Mono, Menlo, PingFang SC"
+)
+
+func pearlTheme() *ui.Theme {
+	t := ui.LightTheme()
+	t.Background = colPearlBg
+	t.Surface = colGlassSurface
+	t.SurfaceHover = colGlassHover
+	t.SurfacePressed = colGlassRecessed
+	t.Border = colHairlineLight
+	t.Text = colInkPrimary
+	t.TextMuted = colInkSecondary
+	t.Accent = colChampagne
+	t.Font = fontUI
+	t.FontSize = 13
+	return t
+}
+
 var (
 	colPearlBg        = ui.RGB(244, 244, 247)
 	colGlassSurface   = ui.RGBA(255, 255, 255, 0.76)
@@ -71,9 +92,9 @@ func (a *studioApp) precisionSlider(
 
 	ui.Column(c.Key("ps-"+key)).FillWidth().Gap(7).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(colInkPrimary)
+			ui.Text(c, label).Font(fontUI).FontSize(13).FontWeight(400).TextColor(colInkPrimary).SingleLine()
 			ui.Spacer(c)
-			ui.Text(c, valText).FontSize(13).FontWeight(500).TextColor(colInkSecondary)
+			ui.Text(c, valText).Font(fontMono).FontSize(12.5).FontWeight(500).FontFeatures("tnum").TextColor(colInkSecondary).SingleLine()
 		})
 
 		trackEl := ui.Box(c.Key("ps-track-" + key)).Height(24).FillWidth().Cursor(ui.CursorPointer)

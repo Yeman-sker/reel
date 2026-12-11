@@ -16,6 +16,7 @@ import (
 )
 
 func (a *studioApp) view(c *ui.Context) {
+	c.SetTheme(pearlTheme())
 	c.Root().Background(colPearlBg)
 
 	if a.ctrl != nil {
@@ -83,10 +84,10 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 				}).
 				Children(func() {
 					ui.Box(c).Size(7, 7).Radius(3.5).Background(statusDot)
-					ui.Text(c, "Reel Studio").FontSize(13).FontWeight(600).TextColor(colInkPrimary)
+					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(13.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 					if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
-						ui.Text(c, "·").FontSize(12).TextColor(colInkMuted)
-						ui.Text(c, a.ctrl.Project.Title).FontSize(12).TextColor(colInkSecondary)
+						ui.Text(c, "·").Font(fontUI).FontSize(12).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, a.ctrl.Project.Title).Font(fontUI).FontSize(12.5).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 					}
 				})
 			if brandPill.Clicked() {
@@ -97,7 +98,7 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 
 			if a.ctrl.ExportStatus != "" {
 				ui.Box(c).Padding(5, 12).Radius(14).Background(colGlassSurface).Border(1, colGlassRim).Children(func() {
-					ui.Text(c, a.ctrl.ExportStatus).FontSize(11).FontWeight(500).TextColor(colInkSecondary)
+					ui.Text(c, a.ctrl.ExportStatus).Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
 				})
 			}
 
@@ -120,13 +121,17 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 			}
 
 			// Primary smoked charcoal glass Export pill
-			exportLabel := "Export"
+			exportLabel := "导出"
 			if a.ctrl.Exporting {
-				exportLabel = fmt.Sprintf("%.0f%%", a.ctrl.ExportProgress*100)
+				if a.ctrl.ExportProgress > 0 {
+					exportLabel = fmt.Sprintf("导出中… %.0f%%", a.ctrl.ExportProgress*100)
+				} else {
+					exportLabel = "导出中…"
+				}
 			}
 			expBtn := ui.Row(c.Key("top-export")).
 				Height(34).
-				Padding(0, 16, 0, 12).
+				Padding(0, 16, 0, 13).
 				AlignItems(ui.Center).
 				Gap(7).
 				Cursor(ui.CursorPointer).
@@ -139,10 +144,10 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 					p.Stroke(inner, colCharcoalTop, max(rad-1, 0), 1)
 				}).
 				Children(func() {
-					ui.Box(c).Size(16, 16).Draw(func(p *ui.Painter, r ui.Rect) {
+					ui.Box(c).Size(15, 15).Draw(func(p *ui.Painter, r ui.Rect) {
 						drawIconExport(p, r, colGlassSolid)
 					})
-					ui.Text(c, exportLabel).FontSize(13).FontWeight(600).TextColor(colGlassSolid)
+					ui.Text(c, exportLabel).Font(fontUI).FontSize(13).FontWeight(500).TextColor(colGlassSolid).SingleLine()
 				})
 			if expBtn.Clicked() && !a.ctrl.Exporting {
 				dst := filepath.Join(outBase, a.ctrl.Project.ID+".mp4")
@@ -245,13 +250,14 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 					if a.ctrl.DragActive {
 						fcx, fcy := a.ctrl.DragPreviewRect.Center()
 						tag := fmt.Sprintf("%.2f× · %.2f, %.2f", activeCam.Zoom, fcx, fcy)
-						tw, th := p.MeasureText(200, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colInkPrimary})
+						sp := ui.Span{Text: tag, Size: 11, Weight: 600, Color: colInkPrimary, Font: fontMono, Features: "tnum"}
+						tw, th := p.MeasureText(220, sp)
 						tx := gr.X + (gr.W-tw-16)/2
 						ty := gr.Y + 12
 						pill := ui.Rect{X: tx, Y: ty, W: tw + 16, H: th + 8}
 						p.Fill(pill, colGlassCard, pill.H/2)
 						p.Stroke(pill, colChampagne, pill.H/2, 1)
-						p.RichText(tx+8, ty+4, tw+4, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colInkPrimary})
+						p.RichText(tx+8, ty+4, tw+4, sp)
 					}
 				} else {
 					a.lastGuideRect = renderir.Rect{}
@@ -306,10 +312,10 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 				a.ctrl.Step(1)
 			}
 
-			// Crisp split-tone monospace timecode (00:03 in primary ink, .67 in muted pearl gray)
+			// Crisp split-tone SF Mono timecode (00:03 in primary ink, .67 in muted pearl gray)
 			ui.Row(c).Padding(0, 6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tcMain).FontSize(17).FontWeight(500).TextColor(colInkPrimary)
-				ui.Text(c, tcFrac).FontSize(17).FontWeight(400).TextColor(colInkMuted)
+				ui.Text(c, tcMain).Font(fontMono).FontSize(16.5).FontWeight(500).FontFeatures("tnum").TextColor(colInkPrimary).SingleLine()
+				ui.Text(c, tcFrac).Font(fontMono).FontSize(16.5).FontWeight(400).FontFeatures("tnum").TextColor(colInkMuted).SingleLine()
 			})
 
 			ui.Box(c).Size(1, 18).Background(colHairlineLight)
@@ -338,7 +344,7 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 
 func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 	node, hasNode := a.ctrl.SelectedNode()
-	headerTitle := "Inspector"
+	headerTitle := "检视器"
 	if hasNode {
 		headerTitle = friendlyNodeName(node.ID)
 	}
@@ -355,21 +361,21 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 		Children(func() {
 			// Header: Node title + subtle Reset or sliders emblem
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, headerTitle).FontSize(18).FontWeight(600).TextColor(colInkPrimary)
+				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(18).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 				ui.Spacer(c)
 				if hasOv {
 					resetBtn := ui.Row(c.Key("btn-reset")).
-						Padding(4, 9).
+						Padding(4, 10).
 						Radius(12).
 						Background(colChampagneSoft).
 						AlignItems(ui.Center).
 						Gap(5).
 						Cursor(ui.CursorPointer).
 						Children(func() {
-							ui.Box(c).Size(13, 13).Draw(func(p *ui.Painter, r ui.Rect) {
+							ui.Box(c).Size(12, 12).Draw(func(p *ui.Painter, r ui.Rect) {
 								drawIconReset(p, r, colInkPrimary)
 							})
-							ui.Text(c, "Reset").FontSize(11).FontWeight(600).TextColor(colInkPrimary)
+							ui.Text(c, "重置").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colInkPrimary).SingleLine()
 						})
 					if resetBtn.Clicked() {
 						_ = a.ctrl.ResetOverride(node.ID)
@@ -381,33 +387,33 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				}
 			})
 
-			// Background Style (Theme Pack)
+			// 舞台主题 (Theme Pack)
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, "Background Style").FontSize(13).FontWeight(500).TextColor(colInkPrimary)
+				ui.Text(c, "舞台主题").Font(fontUI).FontSize(12).FontWeight(500).LetterSpacing(0.4).TextColor(colInkSecondary).SingleLine()
 				ui.Row(c).FillWidth().Padding(3).Radius(15).Background(colGlassRecessed).Gap(3).Children(func() {
 					curTheme := a.ctrl.Project.Theme
 					if curTheme == "" {
 						curTheme = theme.DefaultID
 					}
-					if a.pearlSegItem(c.Key("th-kyoto"), "Kyoto Paper", curTheme == theme.KyotoID).Clicked() {
+					if a.pearlSegItem(c.Key("th-kyoto"), "Kyoto Paper", curTheme == theme.KyotoID, fontDisplay).Clicked() {
 						_ = a.ctrl.SetTheme(theme.KyotoID)
 					}
-					if a.pearlSegItem(c.Key("th-dark"), "Studio Dark", curTheme == theme.StudioID).Clicked() {
+					if a.pearlSegItem(c.Key("th-dark"), "Studio Dark", curTheme == theme.StudioID, fontDisplay).Clicked() {
 						_ = a.ctrl.SetTheme(theme.StudioID)
 					}
 				})
 			})
 
-			// Aspect Ratio
+			// 画幅比例 (Aspect Ratio)
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, "Aspect Ratio").FontSize(13).FontWeight(500).TextColor(colInkPrimary)
+				ui.Text(c, "画幅比例").Font(fontUI).FontSize(12).FontWeight(500).LetterSpacing(0.4).TextColor(colInkSecondary).SingleLine()
 				ui.Row(c).FillWidth().Padding(3).Radius(15).Background(colGlassRecessed).Gap(3).Children(func() {
 					curAspect := a.ctrl.Project.Output.Aspect
 					if curAspect == "" {
 						curAspect = authoring.Aspect16x9
 					}
 					for _, asp := range []authoring.AspectRatio{authoring.Aspect16x9, authoring.Aspect9x16, authoring.Aspect1x1} {
-						if a.pearlSegItem(c.Key("asp-"+string(asp)), string(asp), curAspect == asp).Clicked() {
+						if a.pearlSegItem(c.Key("asp-"+string(asp)), string(asp), curAspect == asp, fontMono).Clicked() {
 							_ = a.ctrl.SetAspect(asp)
 						}
 					}
@@ -416,11 +422,11 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 
 			ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
 
-			// Precision Sliders (Zoom / Spotlight / Timing, or Scale / Timing)
+			// Precision Sliders (镜头变焦 / 聚光压暗 / 时间微调, or 画面缩放 / 时间微调)
 			if hasNode {
 				ov := a.ctrl.OverrideFor(node.ID)
 				if _, cam, isCam := a.ctrl.SelectedCameraKeyframe(); isCam {
-					a.precisionSlider(c, "zoom-"+node.ID, "Zoom", fmt.Sprintf("%.2f×", cam.Zoom),
+					a.precisionSlider(c, "zoom-"+node.ID, "镜头变焦", fmt.Sprintf("%.2f×", cam.Zoom),
 						cam.Zoom, 1.0, 2.2, false,
 						func(v float64) {
 							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
@@ -429,7 +435,7 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 							})
 						},
 					)
-					a.precisionSlider(c, "spot-"+node.ID, "Spotlight", fmt.Sprintf("%.0f%%", cam.Spotlight*100),
+					a.precisionSlider(c, "spot-"+node.ID, "聚光压暗", fmt.Sprintf("%.0f%%", cam.Spotlight*100),
 						cam.Spotlight, 0.0, 1.0, true,
 						func(v float64) {
 							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
@@ -443,7 +449,7 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 					if ov.Scale != nil && *ov.Scale > 0 {
 						curScale = *ov.Scale
 					}
-					a.precisionSlider(c, "scale-"+node.ID, "Scale", fmt.Sprintf("%.2f×", curScale),
+					a.precisionSlider(c, "scale-"+node.ID, "画面缩放", fmt.Sprintf("%.2f×", curScale),
 						curScale, 0.7, 1.2, true,
 						func(v float64) {
 							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
@@ -458,7 +464,7 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				if ov.StartDeltaMs != nil {
 					startDelta = *ov.StartDeltaMs
 				}
-				a.precisionSlider(c, "timing-"+node.ID, "Timing", fmt.Sprintf("%+dms", startDelta),
+				a.precisionSlider(c, "timing-"+node.ID, "时间微调", fmt.Sprintf("%+dms", startDelta),
 					float64(startDelta), -1000, 1000, false,
 					func(v float64) {
 						snapped := int64(math.Round(v/50.0)) * 50
@@ -473,10 +479,10 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 			if a.ctrl.ShowDiagnostics {
 				ui.Column(c).FillWidth().Padding(10, 12).Radius(12).Background(colGlassRecessed).Gap(4).Children(func() {
 					if len(a.ctrl.Diagnostics) == 0 {
-						ui.Text(c, "All checks clean").FontSize(11).TextColor(colStatusGreen)
+						ui.Text(c, "全部检查正常").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colStatusGreen)
 					} else {
 						for i, d := range a.ctrl.Diagnostics {
-							ui.Text(c.Key(fmt.Sprintf("diag-%d", i)), fmt.Sprintf("%s: %s", d.Code, d.Message)).FontSize(11).TextColor(colStatusAmber)
+							ui.Text(c.Key(fmt.Sprintf("diag-%d", i)), fmt.Sprintf("%s: %s", d.Code, d.Message)).Font(fontUI).FontSize(11.5).TextColor(colStatusAmber)
 						}
 					}
 				})
@@ -579,7 +585,7 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 				tickH = 14
 				tickCol = ui.RGBA(28, 34, 48, 0.22)
 				lbl := fmt.Sprintf("%d:%02d", int(sec)/60, int(sec)%60)
-				p.RichText(tx+5, rulerY+2, 48, ui.Span{Text: lbl, Size: 11, Weight: 500, Color: colInkSecondary})
+				p.RichText(tx+5, rulerY+2, 48, ui.Span{Text: lbl, Size: 11, Weight: 500, Color: colInkSecondary, Font: fontMono, Features: "tnum"})
 			}
 			p.Line(tx, rulerY, tx, rulerY+tickH, 1, tickCol)
 		}
@@ -631,6 +637,7 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 					Size:   13,
 					Weight: 600,
 					Color:  colInkPrimary,
+					Font:   fontDisplay,
 				})
 			})
 			if selected {
@@ -675,7 +682,7 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 				drawGlassIsland(p, r, r.H/2)
 			}).Children(func() {
 				ui.Box(c).Size(7, 7).Radius(3.5).Background(colChampagne)
-				ui.Text(c, "Reel Studio").FontSize(13).FontWeight(600).TextColor(colInkPrimary)
+				ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(13.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 			})
 		})
 
@@ -699,12 +706,12 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 						p.Fill(ui.Rect{X: r.X + r.W/2 - 3.5, Y: r.Y + r.H/2 - 3.5, W: 7, H: 7}, colCharcoal, 3.5)
 					})
 
-					ui.Text(c, "Reel Studio").FontSize(28).FontWeight(700).TextColor(colInkPrimary)
-					ui.Text(c, "Luminous precision workbench for product demos & showreels.").FontSize(13).TextColor(colInkSecondary)
+					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(28).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+					ui.Text(c, "面向产品发布 Demo 与 Showreel 的精密精修台").Font(fontUI).FontSize(13).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 
 					if a.openErr != "" {
 						ui.Box(c).FillWidth().Padding(8, 12).Radius(10).Background(colChampagneSoft).Children(func() {
-							ui.Text(c, a.openErr).FontSize(12).TextColor(colInkPrimary)
+							ui.Text(c, a.openErr).Font(fontUI).FontSize(12).TextColor(colInkPrimary)
 						})
 					}
 
@@ -720,7 +727,7 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 							p.Stroke(inner, colCharcoalTop, max(rad-1, 0), 1)
 						}).
 						Children(func() {
-							ui.Text(c, "Open project.reel.json...").FontSize(13).FontWeight(600).TextColor(colGlassSolid)
+							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(13).FontWeight(500).TextColor(colGlassSolid).SingleLine()
 						})
 					if openBtn.Clicked() {
 						a.promptOpenProject()
@@ -728,19 +735,28 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 
 					ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
 
-					ui.Row(c).Gap(18).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "Space  Play").FontSize(11).TextColor(colInkMuted)
-						ui.Text(c, "·").FontSize(11).TextColor(colInkMuted)
-						ui.Text(c, "← / →  Step").FontSize(11).TextColor(colInkMuted)
-						ui.Text(c, "·").FontSize(11).TextColor(colInkMuted)
-						ui.Text(c, "M  Mute").FontSize(11).TextColor(colInkMuted)
+					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "Space").Font(fontMono).FontSize(11).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+							ui.Text(c, "播放").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						})
+						ui.Text(c, "·").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "←/→").Font(fontMono).FontSize(11).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+							ui.Text(c, "逐帧").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						})
+						ui.Text(c, "·").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "M").Font(fontMono).FontSize(11).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+							ui.Text(c, "静音").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						})
 					})
 				})
 		})
 	})
 }
 
-func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool) ui.Element {
+func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool, font string) ui.Element {
 	return ui.Row(c).
 		Grow(1).
 		Height(30).
@@ -761,7 +777,10 @@ func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool) ui.El
 				col = colInkPrimary
 				w = 600
 			}
-			ui.Text(c, label).FontSize(12).FontWeight(w).TextColor(col)
+			t := ui.Text(c, label).Font(font).FontSize(12).FontWeight(w).TextColor(col).SingleLine()
+			if font == fontMono {
+				t.FontFeatures("tnum")
+			}
 		})
 }
 

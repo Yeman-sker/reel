@@ -77,9 +77,9 @@ func (a *studioApp) loadProject(projectPath string) error {
 func (a *studioApp) promptOpenProject() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: "Open Reel Project (project.reel.json)",
+			Title: "打开 Reel 工程 (project.reel.json)",
 			Filters: []mygo.FileFilter{
-				{Name: "Reel Project JSON", Extensions: []string{"json"}},
+				{Name: "Reel 工程文件 (JSON)", Extensions: []string{"json"}},
 			},
 		})
 		if err != nil || len(paths) == 0 {
@@ -258,14 +258,14 @@ func runVerifyShots(app *studioApp, outDir string) {
 
 	if app.ctrl != nil {
 		// 1. Default loaded Halcyon project (Luminous Pearl frosted backdrop + filmstrip + champagne playhead)
-		captureState("01-pearl-default", func() {
+		captureState("01-pearl-zh-default", func() {
 			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("seg-today")
 		})
 
 		// 2. Selected cam-share-drawer with champagne-gold sliders & optical L-bracket focus guide
-		captureState("02-pearl-focus-override", func() {
+		captureState("02-pearl-zh-focus", func() {
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			_ = app.ctrl.UpdateOverride("cam-share-drawer", func(ov *authoring.NodeOverride) {
@@ -276,14 +276,14 @@ func runVerifyShots(app *studioApp, outDir string) {
 		})
 
 		// 3. One-click Studio Dark video theme framed inside the Luminous Pearl Liquid Glass shell
-		captureState("03-pearl-dark-video", func() {
+		captureState("03-pearl-zh-dark", func() {
 			_ = app.ctrl.SetTheme(theme.StudioID)
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 	}
 
 	// 4. Luminous Pearl welcome gallery screen (no project loaded)
-	captureState("04-pearl-welcome", func() {
+	captureState("04-pearl-zh-welcome", func() {
 		app.mu.Lock()
 		old := app.ctrl
 		app.ctrl = nil
