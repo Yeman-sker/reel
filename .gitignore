@@ -1,0 +1,19 @@
+# Binaries & build outputs
+/reel
+*.exe
+*.out
+*.test
+
+# Media & render outputs (keep large videos/stills out of git)
+*.mp4
+*.mov
+*.mkv
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# OS & editor junk
+.DS_Store
+.idea/
+.vscode/

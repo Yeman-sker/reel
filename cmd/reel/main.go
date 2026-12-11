@@ -1,0 +1,314 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"reel/internal/engine"
+	"reel/internal/sink"
+	"reel/pkg/take"
+	"reel/pkg/theme"
+)
+
+func main() {
+	if err := run(context.Background(), os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "reel: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		printUsage()
+		return nil
+	}
+
+	switch args[0] {
+	case "ingest":
+		return cmdIngest(ctx, args[1:])
+	case "inspect":
+		return cmdInspect(args[1:])
+	case "compile":
+		return cmdCompile(ctx, args[1:])
+	case "preview-sheet":
+		return cmdPreviewSheet(ctx, args[1:])
+	case "still":
+		return cmdStill(ctx, args[1:])
+	case "render":
+		return cmdRender(ctx, args[1:])
+	case "themes":
+		return cmdThemes(args[1:])
+	case "-h", "--help", "help":
+		printUsage()
+		return nil
+	default:
+		return fmt.Errorf("unknown command %q (run 'reel help')", args[0])
+	}
+}
+
+func cmdIngest(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("ingest", flag.ContinueOnError)
+	inPath := fs.String("in", "", "input media file (PNG/JPEG/MP4/MOV)")
+	outDir := fs.String("out", "", "output Take Bundle directory")
+	id := fs.String("id", "", "optional take id")
+	prodID := fs.String("product-id", "", "optional product id")
+	prodName := fs.String("product-name", "", "optional product name")
+	prodTag := fs.String("product-tagline", "", "optional product tagline")
+	prodAccent := fs.String("product-accent", "", "optional product accent hex color")
+	prodRev := fs.String("product-revision", "", "optional product revision")
+	markersPath := fs.String("markers", "", "optional markers JSON file")
+	eventsPath := fs.String("events", "", "optional events JSONL file")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	if *inPath == "" && fs.NArg() > 0 {
+		*inPath = fs.Arg(0)
+	}
+	if *outDir == "" && fs.NArg() > 1 {
+		*outDir = fs.Arg(1)
+	}
+
+	var prod *take.ProductMeta
+	if *prodID != "" || *prodName != "" {
+		prod = &take.ProductMeta{
+			ID:          *prodID,
+			Name:        *prodName,
+			Tagline:     *prodTag,
+			AccentColor: *prodAccent,
+			Revision:    *prodRev,
+		}
+	}
+
+	resp, err := engine.Ingest(ctx, engine.IngestRequest{
+		InputPath:   *inPath,
+		OutDir:      *outDir,
+		ID:          *id,
+		Product:     prod,
+		MarkersPath: *markersPath,
+		EventsPath:  *eventsPath,
+	})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(resp)
+	}
+	fmt.Printf("Ingested take %q -> %s (%s %dx%d, %dms, %d markers, %d events)\n",
+		resp.Bundle.ID, resp.Bundle.Dir, resp.Bundle.Source.Kind,
+		resp.Bundle.Source.Width, resp.Bundle.Source.Height,
+		resp.Bundle.Source.DurationMs, resp.Bundle.MarkerCount, resp.Bundle.EventCount)
+	if resp.Bundle.ContactSheet != "" {
+		fmt.Printf("Contact sheet: %s\n", resp.Bundle.ContactSheet)
+	}
+	return nil
+}
+
+func cmdInspect(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: reel inspect take <dir> [--json]")
+	}
+	if args[0] != "take" {
+		return fmt.Errorf("unknown inspect target %q (expected 'take')", args[0])
+	}
+	fs := flag.NewFlagSet("inspect take", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args[1:])); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: reel inspect take <dir> [--json]")
+	}
+	summary, err := engine.InspectTake(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(map[string]any{
+			"take":        summary,
+			"diagnostics": []any{},
+		})
+	}
+	fmt.Printf("Take: %s (%s)\n", summary.ID, summary.Dir)
+	fmt.Printf("Source: %s %dx%d (%dms)\n", summary.Source.Kind, summary.Source.Width, summary.Source.Height, summary.Source.DurationMs)
+	if summary.Product != nil {
+		fmt.Printf("Product: %s (%s)\n", summary.Product.Name, summary.Product.ID)
+	}
+	fmt.Printf("Telemetry: %d events, %d markers\n", summary.EventCount, summary.MarkerCount)
+	if summary.ContactSheet != "" {
+		fmt.Printf("Contact sheet: %s\n", summary.ContactSheet)
+	}
+	return nil
+}
+
+func cmdCompile(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("compile", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "run Lowering Pass without rendering")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: reel compile <project.reel.json> [--dry-run] [--json]")
+	}
+	_ = *dryRun
+	res, err := engine.CompileProject(ctx, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(res)
+	}
+	tl := res.Timeline
+	fmt.Printf("Compiled %q (%s): %dx%d @ %.2ffps, %d frames (%.2fs), %d clips, %d transitions, %d samples\n",
+		tl.ProjectID, tl.ThemeID, tl.Width, tl.Height, tl.FPS.FPS(),
+		tl.TotalFrames, float64(tl.DurationMs)/1000.0, len(tl.Clips), len(tl.Transitions), len(tl.SemanticSamples))
+	for _, d := range res.Diagnostics {
+		fmt.Printf("  [%s] %s (%s): %s\n", d.Severity, d.Code, d.NodeID, d.Message)
+	}
+	return nil
+}
+
+func cmdPreviewSheet(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("preview-sheet", flag.ContinueOnError)
+	outPath := fs.String("out", "", "output preview-sheet PNG path")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || *outPath == "" {
+		return fmt.Errorf("usage: reel preview-sheet <project.reel.json> --out <path.png> [--json]")
+	}
+	resp, err := engine.PreviewSheet(ctx, fs.Arg(0), *outPath)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(resp)
+	}
+	fmt.Printf("Wrote preview sheet (%d samples) -> %s\n", len(resp.Samples), resp.OutPath)
+	return nil
+}
+
+func cmdStill(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("still", flag.ContinueOnError)
+	at := fs.String("at", "0ms", "timestamp or frame (e.g. 1500ms, 1.5s, f90, 90)")
+	outPath := fs.String("out", "", "output still PNG path")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || *outPath == "" {
+		return fmt.Errorf("usage: reel still <project.reel.json> --at <ms|frame> --out <path.png> [--json]")
+	}
+	resp, err := engine.Still(ctx, fs.Arg(0), *at, *outPath)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(resp)
+	}
+	fmt.Printf("Wrote still frame %d (%dms, %dx%d) -> %s\n",
+		resp.Frame, resp.TimeMs, resp.Width, resp.Height, resp.OutPath)
+	return nil
+}
+
+func cmdRender(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("render", flag.ContinueOnError)
+	outPath := fs.String("out", "", "output MP4 path")
+	codec := fs.String("codec", "h264_videotoolbox", "video codec (h264_videotoolbox, hevc_videotoolbox, libx264)")
+	bitrate := fs.String("bitrate", "14M", "target video bitrate")
+	workers := fs.Int("workers", 0, "parallel frame workers (0 = auto)")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || *outPath == "" {
+		return fmt.Errorf("usage: reel render <project.reel.json> --out <path.mp4> [--json]")
+	}
+	resp, err := engine.Render(ctx, fs.Arg(0), *outPath, sink.RenderOptions{
+		Codec:   *codec,
+		Bitrate: *bitrate,
+		Workers: *workers,
+	})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(resp)
+	}
+	st := resp.Stats
+	fmt.Printf("Rendered %s (%dx%d @ %.2ffps, %d frames, %.2fs, %s, %d bytes in %dms)\n",
+		st.OutPath, st.Width, st.Height, st.FPS, st.TotalFrames,
+		float64(st.DurationMs)/1000.0, st.Codec, st.FileBytes, st.ElapsedMs)
+	return nil
+}
+
+func cmdThemes(args []string) error {
+	fs := flag.NewFlagSet("themes", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	list := theme.List()
+	if *asJSON {
+		return writeJSON(map[string]any{"themes": list})
+	}
+	for _, t := range list {
+		fmt.Printf("- %s (%s)\n", t.ID, t.Name)
+	}
+	return nil
+}
+
+func writeJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// reorderFlags allows flags to appear after positional arguments (e.g. "reel compile proj.json --dry-run --json").
+func reorderFlags(args []string) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				// Only consume next token for non-bool flags
+				if !isBoolFlag(a) {
+					i++
+					flags = append(flags, args[i])
+				}
+			}
+		} else {
+			pos = append(pos, a)
+		}
+	}
+	return append(flags, pos...)
+}
+
+func isBoolFlag(f string) bool {
+	name := strings.TrimLeft(f, "-")
+	switch name {
+	case "json", "dry-run", "h", "help":
+		return true
+	}
+	return false
+}
+
+func printUsage() {
+	fmt.Println(`reel - Deterministic product demo & showreel engine
+
+Commands:
+  reel ingest --in <media> --out <take-dir> [options] [--json]
+  reel inspect take <take-dir> [--json]
+  reel compile <project.reel.json> [--dry-run] [--json]
+  reel preview-sheet <project.reel.json> --out <path.png> [--json]
+  reel still <project.reel.json> --at <ms|frame> --out <path.png> [--json]
+  reel render <project.reel.json> --out <path.mp4> [--json]
+  reel themes [--json]`)
+}

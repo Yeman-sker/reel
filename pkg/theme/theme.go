@@ -1,0 +1,254 @@
+package theme
+
+import (
+	"fmt"
+	"sort"
+)
+
+const (
+	DefaultID = "kyoto-paper"
+	KyotoID   = "kyoto-paper"
+	StudioID  = "studio-dark"
+)
+
+type Color struct {
+	R uint8 `json:"r"`
+	G uint8 `json:"g"`
+	B uint8 `json:"b"`
+	A uint8 `json:"a"`
+}
+
+func RGBA(r, g, b, a uint8) Color {
+	return Color{R: r, G: g, B: b, A: a}
+}
+
+func RGB(r, g, b uint8) Color {
+	return Color{R: r, G: g, B: b, A: 255}
+}
+
+func (c Color) Vec4() [4]float32 {
+	a := float32(c.A) / 255.0
+	return [4]float32{
+		(float32(c.R) / 255.0) * a,
+		(float32(c.G) / 255.0) * a,
+		(float32(c.B) / 255.0) * a,
+		a,
+	}
+}
+
+func (c Color) StraightVec4() [4]float32 {
+	return [4]float32{
+		float32(c.R) / 255.0,
+		float32(c.G) / 255.0,
+		float32(c.B) / 255.0,
+		float32(c.A) / 255.0,
+	}
+}
+
+type StageSpec struct {
+	BgTop          Color   `json:"bg_top"`
+	BgBottom       Color   `json:"bg_bottom"`
+	GlowColor      Color   `json:"glow_color"`
+	GlowStrength   float64 `json:"glow_strength"`
+	GrainStrength  float64 `json:"grain_strength"`
+	Vignette       float64 `json:"vignette"`
+	SafeMarginX    float64 `json:"safe_margin_x"`
+	SafeMarginY    float64 `json:"safe_margin_y"`
+	Accent         Color   `json:"accent"`
+	AccentSoft     Color   `json:"accent_soft"`
+	Hairline       Color   `json:"hairline"`
+	DarkAppearance bool    `json:"dark_appearance"`
+}
+
+type FrameSpec struct {
+	CornerRadius     float64 `json:"corner_radius"`
+	BorderWidth      float64 `json:"border_width"`
+	BorderColor      Color   `json:"border_color"`
+	InnerHighlight   Color   `json:"inner_highlight"`
+	ShadowColor      Color   `json:"shadow_color"`
+	ShadowAmbient    float64 `json:"shadow_ambient"`
+	ShadowContact    float64 `json:"shadow_contact"`
+	ShadowOffsetY    float64 `json:"shadow_offset_y"`
+	TiltDeg          float64 `json:"tilt_deg"`
+	SpotlightOpacity float64 `json:"spotlight_opacity"`
+	SpotlightFeather float64 `json:"spotlight_feather"`
+}
+
+type SpringSpec struct {
+	Stiffness float64 `json:"stiffness"`
+	Damping   float64 `json:"damping"`
+	Mass      float64 `json:"mass"`
+}
+
+type MotionSpec struct {
+	CameraSpring        SpringSpec `json:"camera_spring"`
+	OverlaySpring       SpringSpec `json:"overlay_spring"`
+	DefaultTransitionMs int64      `json:"default_transition_ms"`
+}
+
+type TypographySpec struct {
+	TitleSize    float64 `json:"title_size"`
+	SubtitleSize float64 `json:"subtitle_size"`
+	EyebrowSize  float64 `json:"eyebrow_size"`
+	CalloutTitle float64 `json:"callout_title"`
+	CalloutSub   float64 `json:"callout_sub"`
+	InkPrimary   Color   `json:"ink_primary"`
+	InkSecondary Color   `json:"ink_secondary"`
+	InkMuted     Color   `json:"ink_muted"`
+	CardBg       Color   `json:"card_bg"`
+	CardBorder   Color   `json:"card_border"`
+}
+
+type AudioSpec struct {
+	MasterGainDB float64 `json:"master_gain_db"`
+	MusicDuckDB  float64 `json:"music_duck_db"`
+	SFXGainDB    float64 `json:"sfx_gain_db"`
+}
+
+type Pack struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Stage      StageSpec      `json:"stage"`
+	Frame      FrameSpec      `json:"frame"`
+	Motion     MotionSpec     `json:"motion"`
+	Typography TypographySpec `json:"typography"`
+	Audio      AudioSpec      `json:"audio"`
+}
+
+var registry = map[string]Pack{
+	KyotoID: {
+		ID:   KyotoID,
+		Name: "Kyoto Paper",
+		Stage: StageSpec{
+			BgTop:          RGB(246, 243, 236),
+			BgBottom:       RGB(233, 228, 217),
+			GlowColor:      RGBA(186, 217, 235, 255),
+			GlowStrength:   0.38,
+			GrainStrength:  0.022,
+			Vignette:       0.12,
+			SafeMarginX:    0.065,
+			SafeMarginY:    0.075,
+			Accent:         RGB(39, 108, 148),
+			AccentSoft:     RGBA(39, 108, 148, 36),
+			Hairline:       RGBA(28, 36, 46, 26),
+			DarkAppearance: false,
+		},
+		Frame: FrameSpec{
+			CornerRadius:     20,
+			BorderWidth:      1.25,
+			BorderColor:      RGBA(28, 36, 46, 32),
+			InnerHighlight:   RGBA(255, 255, 255, 165),
+			ShadowColor:      RGBA(20, 29, 41, 255),
+			ShadowAmbient:    0.16,
+			ShadowContact:    0.22,
+			ShadowOffsetY:    22,
+			TiltDeg:          0,
+			SpotlightOpacity: 0.42,
+			SpotlightFeather: 32,
+		},
+		Motion: MotionSpec{
+			CameraSpring:        SpringSpec{Stiffness: 170, Damping: 24, Mass: 1.0},
+			OverlaySpring:       SpringSpec{Stiffness: 210, Damping: 26, Mass: 1.0},
+			DefaultTransitionMs: 420,
+		},
+		Typography: TypographySpec{
+			TitleSize:    74,
+			SubtitleSize: 28,
+			EyebrowSize:  18,
+			CalloutTitle: 24,
+			CalloutSub:   17,
+			InkPrimary:   RGB(24, 31, 40),
+			InkSecondary: RGB(72, 83, 96),
+			InkMuted:     RGB(116, 127, 140),
+			CardBg:       RGBA(251, 249, 244, 236),
+			CardBorder:   RGBA(28, 36, 46, 30),
+		},
+		Audio: AudioSpec{
+			MasterGainDB: -1.0,
+			MusicDuckDB:  -12.0,
+			SFXGainDB:    -6.0,
+		},
+	},
+	StudioID: {
+		ID:   StudioID,
+		Name: "Studio Dark",
+		Stage: StageSpec{
+			BgTop:          RGB(12, 16, 24),
+			BgBottom:       RGB(20, 27, 40),
+			GlowColor:      RGBA(56, 130, 212, 255),
+			GlowStrength:   0.32,
+			GrainStrength:  0.018,
+			Vignette:       0.28,
+			SafeMarginX:    0.065,
+			SafeMarginY:    0.075,
+			Accent:         RGB(92, 200, 255),
+			AccentSoft:     RGBA(92, 200, 255, 42),
+			Hairline:       RGBA(255, 255, 255, 34),
+			DarkAppearance: true,
+		},
+		Frame: FrameSpec{
+			CornerRadius:     20,
+			BorderWidth:      1.25,
+			BorderColor:      RGBA(255, 255, 255, 42),
+			InnerHighlight:   RGBA(255, 255, 255, 70),
+			ShadowColor:      RGBA(0, 0, 0, 255),
+			ShadowAmbient:    0.42,
+			ShadowContact:    0.55,
+			ShadowOffsetY:    28,
+			TiltDeg:          0,
+			SpotlightOpacity: 0.56,
+			SpotlightFeather: 36,
+		},
+		Motion: MotionSpec{
+			CameraSpring:        SpringSpec{Stiffness: 200, Damping: 26, Mass: 1.0},
+			OverlaySpring:       SpringSpec{Stiffness: 230, Damping: 27, Mass: 1.0},
+			DefaultTransitionMs: 380,
+		},
+		Typography: TypographySpec{
+			TitleSize:    76,
+			SubtitleSize: 28,
+			EyebrowSize:  18,
+			CalloutTitle: 24,
+			CalloutSub:   17,
+			InkPrimary:   RGB(244, 247, 252),
+			InkSecondary: RGB(166, 180, 198),
+			InkMuted:     RGB(115, 130, 152),
+			CardBg:       RGBA(18, 24, 36, 232),
+			CardBorder:   RGBA(255, 255, 255, 38),
+		},
+		Audio: AudioSpec{
+			MasterGainDB: -1.0,
+			MusicDuckDB:  -10.0,
+			SFXGainDB:    -5.0,
+		},
+	},
+}
+
+func Get(id string) (Pack, bool) {
+	if id == "" {
+		id = DefaultID
+	}
+	p, ok := registry[id]
+	return p, ok
+}
+
+func MustGet(id string) Pack {
+	p, ok := Get(id)
+	if !ok {
+		panic(fmt.Sprintf("theme: unknown theme %q", id))
+	}
+	return p
+}
+
+func List() []Pack {
+	keys := make([]string, 0, len(registry))
+	for k := range registry {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]Pack, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, registry[k])
+	}
+	return out
+}

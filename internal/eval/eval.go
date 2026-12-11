@@ -1,0 +1,614 @@
+package eval
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"math"
+	"sync"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
+
+	"reel/internal/mediadecode"
+	"reel/pkg/renderir"
+	"reel/pkg/take"
+	"reel/pkg/theme"
+)
+
+type Options struct {
+	DecodeMode mediadecode.Mode
+}
+
+type stageCacheKey struct {
+	themeID string
+	w, h    int
+}
+
+type Evaluator struct {
+	opts       Options
+	mu         sync.Mutex
+	sources    map[string]mediadecode.FrameSource
+	stageCache map[stageCacheKey]*ui.Bitmap
+}
+
+func NewEvaluator(opts Options) (*Evaluator, error) {
+	if err := initShaders(); err != nil {
+		return nil, fmt.Errorf("eval: compile Kage shaders: %w", err)
+	}
+	if opts.DecodeMode == "" {
+		opts.DecodeMode = mediadecode.ModeRandomAccess
+	}
+	return &Evaluator{
+		opts:       opts,
+		sources:    make(map[string]mediadecode.FrameSource),
+		stageCache: make(map[stageCacheKey]*ui.Bitmap),
+	}, nil
+}
+
+func (e *Evaluator) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var firstErr error
+	for k, s := range e.sources {
+		if err := s.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		delete(e.sources, k)
+	}
+	return firstErr
+}
+
+func (e *Evaluator) getSource(seg *renderir.SegmentClip, fps renderir.Rational) (mediadecode.FrameSource, error) {
+	key := fmt.Sprintf("%s|%s", seg.SourceKind, seg.SourcePath)
+	e.mu.Lock()
+	if src, ok := e.sources[key]; ok {
+		e.mu.Unlock()
+		return src, nil
+	}
+	e.mu.Unlock()
+
+	src, err := mediadecode.Open(seg.SourcePath, seg.SourceKind, mediadecode.Options{
+		Mode:   e.opts.DecodeMode,
+		FPSNum: fps.Num,
+		FPSDen: fps.Den,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if existing, ok := e.sources[key]; ok {
+		_ = src.Close()
+		return existing, nil
+	}
+	e.sources[key] = src
+	return src, nil
+}
+
+func (e *Evaluator) getStageBitmap(pack theme.Pack, w, h int) *ui.Bitmap {
+	key := stageCacheKey{themeID: pack.ID, w: w, h: h}
+	e.mu.Lock()
+	if bm, ok := e.stageCache[key]; ok {
+		e.mu.Unlock()
+		return bm
+	}
+	e.mu.Unlock()
+
+	// Render Kage stageShader at half resolution for fast crisp atmospheric backdrop
+	// (gradient + glow + vignette + subtle paper grain), then blit to full canvas.
+	sw := max(w/2, 1)
+	sh := max(h/2, 1)
+	rgba := ui.Render(func(c *ui.Context) {
+		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			stageShader.Draw(p, r, shader.Options{
+				Uniforms: map[string]any{
+					"BgTop":     pack.Stage.BgTop.StraightVec4(),
+					"BgBottom":  pack.Stage.BgBottom.StraightVec4(),
+					"GlowColor": pack.Stage.GlowColor.StraightVec4(),
+					"Params": [4]float32{
+						float32(pack.Stage.GlowStrength),
+						float32(pack.Stage.GrainStrength),
+						float32(pack.Stage.Vignette),
+						0,
+					},
+				},
+			})
+		})
+	}, sw, sh, 1)
+
+	bm := ui.NewBitmap(rgba)
+	e.mu.Lock()
+	e.stageCache[key] = bm
+	e.mu.Unlock()
+	return bm
+}
+
+// EvalFrame deterministically renders the given frame index of Timeline into an *image.RGBA.
+func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame int) (*image.RGBA, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if tl == nil {
+		return nil, fmt.Errorf("eval: nil timeline")
+	}
+	if frame < 0 {
+		frame = 0
+	}
+	if tl.TotalFrames > 0 && frame >= tl.TotalFrames {
+		frame = tl.TotalFrames - 1
+	}
+
+	pack, ok := theme.Get(tl.ThemeID)
+	if !ok {
+		pack = theme.MustGet(theme.DefaultID)
+	}
+
+	// Find active transition (if any) and active clips
+	var activeTrans *renderir.TransitionClip
+	for i := range tl.Transitions {
+		tr := &tl.Transitions[i]
+		if frame >= tr.StartFrame && frame < tr.EndFrame {
+			activeTrans = tr
+			break
+		}
+	}
+
+	var activeClips []*renderir.Clip
+	for i := range tl.Clips {
+		c := &tl.Clips[i]
+		if frame >= c.StartFrame && frame < c.EndFrame {
+			activeClips = append(activeClips, c)
+		}
+	}
+
+	// Pre-decode any segment media frames needed for this frame
+	segBitmaps := make(map[string]*ui.Bitmap, len(activeClips))
+	for _, c := range activeClips {
+		if c.Kind != renderir.ClipSegment || c.Segment == nil {
+			continue
+		}
+		src, err := e.getSource(c.Segment, tl.FPS)
+		if err != nil {
+			return nil, fmt.Errorf("eval: open source for clip %q: %w", c.ID, err)
+		}
+		localFrames := frame - c.StartFrame
+		localMs := tl.FPS.FrameToMs(localFrames)
+		sourceMs := c.Segment.SourceInMs + int64(math.Round(float64(localMs)*c.Segment.PlaybackRate))
+		rgba, err := src.FrameAt(ctx, sourceMs)
+		if err != nil {
+			return nil, fmt.Errorf("eval: decode frame %d (source %dms) for clip %q: %w", frame, sourceMs, c.ID, err)
+		}
+		segBitmaps[c.ID] = ui.NewBitmap(rgba)
+	}
+
+	stageBM := e.getStageBitmap(pack, tl.Width, tl.Height)
+
+	// Render full frame via mygo/ui
+	out := ui.Render(func(c *ui.Context) {
+		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			// 1. Procedural Kage stage backdrop
+			p.Image(stageBM, r, ui.FillBox)
+
+			// 2. Render active clips (with transition blending if overlapping)
+			if activeTrans != nil && len(activeClips) >= 2 {
+				fromClip := findClipByID(activeClips, activeTrans.FromClipID)
+				toClip := findClipByID(activeClips, activeTrans.ToClipID)
+				if fromClip != nil && toClip != nil {
+					rawP := float64(frame-activeTrans.StartFrame) / float64(max(activeTrans.EndFrame-activeTrans.StartFrame, 1))
+					t := smoothstep(0, 1, rawP)
+					drawTransitionPair(p, r, pack, tl, frame, activeTrans.Style, t, fromClip, toClip, segBitmaps)
+					return
+				}
+			}
+
+			if len(activeClips) > 0 {
+				// Draw the topmost (last) active clip
+				clip := activeClips[len(activeClips)-1]
+				drawClip(p, r, pack, tl, frame, clip, segBitmaps[clip.ID], 1.0, 0)
+			}
+		})
+	}, tl.Width, tl.Height, 1)
+
+	return out, nil
+}
+
+func findClipByID(clips []*renderir.Clip, id string) *renderir.Clip {
+	for _, c := range clips {
+		if c.ID == id {
+			return c
+		}
+	}
+	return nil
+}
+
+func drawTransitionPair(
+	p *ui.Painter,
+	stage ui.Rect,
+	pack theme.Pack,
+	tl *renderir.Timeline,
+	frame int,
+	style string,
+	t float64,
+	fromClip, toClip *renderir.Clip,
+	bitmaps map[string]*ui.Bitmap,
+) {
+	switch style {
+	case "slide_left":
+		shift := float32(t) * stage.W
+		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t*0.35), -shift*0.4)
+		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(smoothstep(0, 0.35, t)), stage.W-shift)
+	default:
+		// crossfade / zoom_blur
+		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t), 0)
+		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(t), 0)
+	}
+}
+
+func drawClip(
+	p *ui.Painter,
+	stage ui.Rect,
+	pack theme.Pack,
+	tl *renderir.Timeline,
+	frame int,
+	clip *renderir.Clip,
+	bm *ui.Bitmap,
+	alpha float32,
+	offsetX float32,
+) {
+	if alpha <= 0.005 {
+		return
+	}
+	var tr ui.Transform
+	if offsetX != 0 {
+		tr = ui.Translation(offsetX, 0)
+	}
+	p.Transform(tr, 0, 0, func() {
+		switch clip.Kind {
+		case renderir.ClipTitleCard:
+			if clip.TitleCard != nil {
+				drawTitleCard(p, stage, pack, tl, frame, clip, alpha)
+			}
+		case renderir.ClipSegment:
+			if clip.Segment != nil && bm != nil {
+				drawSegment(p, stage, pack, tl, frame, clip, bm, alpha)
+			}
+		}
+	})
+}
+
+func drawTitleCard(
+	p *ui.Painter,
+	stage ui.Rect,
+	pack theme.Pack,
+	tl *renderir.Timeline,
+	frame int,
+	clip *renderir.Clip,
+	clipAlpha float32,
+) {
+	tc := clip.TitleCard
+	fps := tl.FPS.FPS()
+	localSec := float64(frame-clip.StartFrame) / max(fps, 1)
+	remSec := float64(clip.EndFrame-frame) / max(fps, 1)
+
+	enter := EvalSpring(localSec, pack.Motion.OverlaySpring)
+	exit := smoothstep(0.0, 0.28, remSec)
+	a := clamp01(float64(clipAlpha) * clamp01(enter) * exit)
+	riseY := float32((1.0 - enter) * 28.0)
+
+	centerX := stage.W * 0.5
+	centerY := stage.H * 0.48
+
+	// Subtle horizontal architectural accent line
+	accentCol := toUIColor(pack.Stage.Accent, a)
+	barW := float32(56 * clamp01(enter))
+	p.Fill(ui.Rect{X: centerX - barW/2, Y: centerY - 122 + riseY, W: barW, H: 3.5}, accentCol, 2)
+
+	// Eyebrow
+	if tc.Eyebrow != "" {
+		ebSpan := ui.Span{
+			Text:   tc.Eyebrow,
+			Size:   float32(pack.Typography.EyebrowSize),
+			Weight: 600,
+			Color:  accentCol,
+		}
+		ew, _ := p.MeasureText(stage.W*0.7, ebSpan)
+		p.RichText(centerX-ew/2, centerY-98+riseY, ew+8, ebSpan)
+	}
+
+	// Main Hero Title
+	titleSpan := ui.Span{
+		Text:   tc.Title,
+		Size:   float32(pack.Typography.TitleSize),
+		Weight: 700,
+		Color:  toUIColor(pack.Typography.InkPrimary, a),
+	}
+	tw, th := p.MeasureText(stage.W*0.78, titleSpan)
+	p.RichText(centerX-tw/2, centerY-th/2+riseY, tw+16, titleSpan)
+
+	// Subtitle
+	if tc.Subtitle != "" {
+		subSpan := ui.Span{
+			Text:   tc.Subtitle,
+			Size:   float32(pack.Typography.SubtitleSize),
+			Weight: 400,
+			Color:  toUIColor(pack.Typography.InkSecondary, a*0.92),
+		}
+		sw, _ := p.MeasureText(stage.W*0.66, subSpan)
+		p.RichText(centerX-sw/2, centerY+th/2+18+riseY*0.7, sw+16, subSpan)
+	}
+
+	// Footer metadata
+	if tc.Footer != "" {
+		fSpan := ui.Span{
+			Text:   tc.Footer,
+			Size:   15,
+			Weight: 500,
+			Color:  toUIColor(pack.Typography.InkMuted, a*0.85),
+		}
+		fw, _ := p.MeasureText(stage.W*0.7, fSpan)
+		p.RichText(centerX-fw/2, stage.H-74, fw+16, fSpan)
+	}
+}
+
+type cameraState struct {
+	zoom      float64
+	focusX    float64 // normalized [0,1] in source
+	focusY    float64
+	focusRect take.NormalizedRect
+	spotlight float64
+}
+
+func evalCameraState(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec, frame int) cameraState {
+	st := cameraState{
+		zoom:      1.0,
+		focusX:    0.5,
+		focusY:    0.5,
+		focusRect: take.NormalizedRect{X: 0, Y: 0, W: 1, H: 1},
+		spotlight: 0,
+	}
+
+	for _, cam := range seg.CameraTrack {
+		if frame < cam.StartFrame || frame > cam.EndFrame {
+			continue
+		}
+		var weight float64
+		switch {
+		case frame <= cam.PeakFrame:
+			dt := float64(frame-cam.StartFrame) / max(fps, 1)
+			weight = clamp01(EvalSpring(dt, sp))
+		case frame <= cam.HoldEnd:
+			weight = 1.0
+		default:
+			remSpan := max(cam.EndFrame-cam.HoldEnd, 1)
+			t := float64(frame-cam.HoldEnd) / float64(remSpan)
+			weight = 1.0 - smoothstep(0, 1, t)
+		}
+		cx, cy := cam.FocusRect.Center()
+		st.zoom = lerp(1.0, max(cam.Zoom, 1.0), weight)
+		st.focusX = lerp(0.5, cx, weight)
+		st.focusY = lerp(0.5, cy, weight)
+		st.focusRect = cam.FocusRect
+		st.spotlight = cam.Spotlight * weight
+		break
+	}
+	return st
+}
+
+func drawSegment(
+	p *ui.Painter,
+	stage ui.Rect,
+	pack theme.Pack,
+	tl *renderir.Timeline,
+	frame int,
+	clip *renderir.Clip,
+	bm *ui.Bitmap,
+	clipAlpha float32,
+) {
+	seg := clip.Segment
+	fps := tl.FPS.FPS()
+	cam := evalCameraState(seg, fps, pack.Motion.CameraSpring, frame)
+
+	// Base frame rect in stage coordinates
+	fr := ui.Rect{
+		X: float32(seg.FrameRect.X),
+		Y: float32(seg.FrameRect.Y),
+		W: float32(seg.FrameRect.W),
+		H: float32(seg.FrameRect.H),
+	}
+	radius := float32(seg.CornerRadius)
+	a := float64(clipAlpha)
+
+	// Subtle multi-layer soft ambient + contact shadows beneath the window frame
+	shadowCol := pack.Frame.ShadowColor
+	p.Shadow(fr, radius, 0, float32(pack.Frame.ShadowOffsetY), 52, 4, toUIColor(shadowCol, pack.Frame.ShadowAmbient*a))
+	p.Shadow(fr, radius, 0, float32(pack.Frame.ShadowOffsetY*0.35), 18, 0, toUIColor(shadowCol, pack.Frame.ShadowContact*a))
+
+	// Compute zoomed source crop rect (clamped so no empty edge ever shows inside the frame)
+	srcW := float64(seg.SourceWidth)
+	srcH := float64(seg.SourceHeight)
+	cropW := srcW / cam.zoom
+	cropH := srcH / cam.zoom
+	cropX := cam.focusX*srcW - cropW/2
+	cropY := cam.focusY*srcH - cropH/2
+	if cropX < 0 {
+		cropX = 0
+	}
+	if cropY < 0 {
+		cropY = 0
+	}
+	if cropX+cropW > srcW {
+		cropX = srcW - cropW
+	}
+	if cropY+cropH > srcH {
+		cropY = srcH - cropH
+	}
+
+	srcRect := ui.Rect{
+		X: float32(cropX),
+		Y: float32(cropY),
+		W: float32(cropW),
+		H: float32(cropH),
+	}
+
+	// Clipped rounded window content
+	p.Clip(fr, radius, func() {
+		var imgOpts ui.ImageOptions
+		if clipAlpha < 0.999 {
+			imgOpts.Tint = ui.RGBA(255, 255, 255, clipAlpha)
+		}
+		p.ImageRegion(bm, srcRect, fr, imgOpts)
+
+		// Optional Kage spotlight dimming outside active focus_rect
+		if cam.spotlight > 0.01 && cam.focusRect.Valid() {
+			// Map focusRect from source coordinates into frame-local coordinates
+			fx0 := (cam.focusRect.X*srcW - cropX) / cropW * float64(fr.W)
+			fy0 := (cam.focusRect.Y*srcH - cropY) / cropH * float64(fr.H)
+			fw := (cam.focusRect.W * srcW) / cropW * float64(fr.W)
+			fh := (cam.focusRect.H * srcH) / cropH * float64(fr.H)
+
+			// Draw Kage spotlightShader into a half-res canvas for smooth feathering + speed
+			dimAlpha := pack.Frame.SpotlightOpacity * cam.spotlight * a
+			if dimAlpha > 0.01 {
+				drawSpotlightOverlay(p, fr, fx0+fw/2, fy0+fh/2, fw/2, fh/2, float32(pack.Frame.SpotlightFeather), float32(dimAlpha))
+			}
+		}
+
+		// Subtle inner top highlight
+		p.Stroke(fr, toUIColor(pack.Frame.InnerHighlight, 0.45*a), radius, 1)
+	})
+
+	// Crisp outer 1px hairline border
+	p.Stroke(fr, toUIColor(pack.Frame.BorderColor, a), radius, float32(pack.Frame.BorderWidth))
+
+	// Draw active Callout overlays
+	for _, co := range seg.Callouts {
+		if frame < co.StartFrame || frame >= co.EndFrame {
+			continue
+		}
+		drawCallout(p, stage, pack, fps, frame, co, clipAlpha)
+	}
+}
+
+func drawSpotlightOverlay(p *ui.Painter, fr ui.Rect, cx, cy, hw, hh float64, feather, dimAlpha float32) {
+	// Render spotlight Kage shader into a transparent quarter-res ui.Canvas so
+	// the focus aperture stays 100% transparent while outer pixels dim smoothly.
+	sw := max(int(fr.W/4), 16)
+	sh := max(int(fr.H/4), 16)
+	scaleX := float64(sw) / float64(fr.W)
+	scaleY := float64(sh) / float64(fr.H)
+
+	cv := ui.NewCanvas(sw, sh)
+	cv.Draw(p, func(sp *ui.Painter) {
+		spotlightShader.Draw(sp, ui.Rect{W: float32(sw), H: float32(sh)}, shader.Options{
+			Uniforms: map[string]any{
+				"FocusBox": [4]float32{
+					float32(cx * scaleX),
+					float32(cy * scaleY),
+					float32(hw * scaleX),
+					float32(hh * scaleY),
+				},
+				"SpotParams": [4]float32{
+					float32(16 * scaleX),
+					float32(float64(feather) * scaleX),
+					dimAlpha,
+					0,
+				},
+			},
+		})
+	})
+
+	p.Image(cv.Bitmap(), fr, ui.FillBox)
+}
+
+func drawCallout(
+	p *ui.Painter,
+	stage ui.Rect,
+	pack theme.Pack,
+	fps float64,
+	frame int,
+	co renderir.CalloutClip,
+	clipAlpha float32,
+) {
+	localSec := float64(frame-co.StartFrame) / max(fps, 1)
+	remSec := float64(co.EndFrame-frame) / max(fps, 1)
+
+	enter := EvalSpring(localSec, pack.Motion.OverlaySpring)
+	exit := smoothstep(0.0, 0.25, remSec)
+	a := clamp01(float64(clipAlpha) * clamp01(enter) * exit)
+	if a <= 0.01 {
+		return
+	}
+
+	titleSpan := ui.Span{
+		Text:   co.Title,
+		Size:   float32(pack.Typography.CalloutTitle),
+		Weight: 600,
+		Color:  toUIColor(pack.Typography.InkPrimary, a),
+	}
+	maxTextW := stage.W * 0.52
+	tw, th := p.MeasureText(maxTextW, titleSpan)
+
+	var subSpan ui.Span
+	var sw, sh float32
+	if co.Subtitle != "" {
+		subSpan = ui.Span{
+			Text:   co.Subtitle,
+			Size:   float32(pack.Typography.CalloutSub),
+			Weight: 400,
+			Color:  toUIColor(pack.Typography.InkSecondary, a*0.92),
+		}
+		sw, sh = p.MeasureText(maxTextW, subSpan)
+	}
+
+	padX := float32(24)
+	padY := float32(16)
+	accentGap := float32(14)
+	contentW := max(tw, sw)
+	contentH := th
+	if co.Subtitle != "" {
+		contentH += 5 + sh
+	}
+	cardW := contentW + padX*2 + accentGap + 4
+	cardH := contentH + padY*2
+
+	slideY := float32((1.0 - enter) * 18.0)
+	var cardX, cardY float32
+	switch co.Position {
+	case "top":
+		cardX = (stage.W - cardW) / 2
+		cardY = 36 - slideY
+	case "bottom_left":
+		cardX = float32(float64(stage.W)*pack.Stage.SafeMarginX) + 12
+		cardY = stage.H - cardH - 42 + slideY
+	default: // "bottom"
+		cardX = (stage.W - cardW) / 2
+		cardY = stage.H - cardH - 40 + slideY
+	}
+
+	cardRect := ui.Rect{X: cardX, Y: cardY, W: cardW, H: cardH}
+	p.Shadow(cardRect, 16, 0, 10, 28, 0, toUIColor(pack.Frame.ShadowColor, pack.Frame.ShadowAmbient*0.85*a))
+	p.Fill(cardRect, toUIColor(pack.Typography.CardBg, a), 16)
+	p.Stroke(cardRect, toUIColor(pack.Typography.CardBorder, a), 16, 1)
+
+	// Vertical glacier-blue accent bar
+	p.Fill(ui.Rect{
+		X: cardX + padX - 4,
+		Y: cardY + padY + 2,
+		W: 4,
+		H: contentH - 4,
+	}, toUIColor(pack.Stage.Accent, a), 2)
+
+	textX := cardX + padX + accentGap
+	textY := cardY + padY
+	p.RichText(textX, textY, contentW+12, titleSpan)
+	if co.Subtitle != "" {
+		p.RichText(textX, textY+th+5, contentW+12, subSpan)
+	}
+}
+
+func toUIColor(c theme.Color, alphaMul float64) ui.Color {
+	a := clamp01((float64(c.A) / 255.0) * alphaMul)
+	return ui.RGBA(c.R, c.G, c.B, float32(a))
+}

@@ -1,0 +1,179 @@
+package renderir
+
+import (
+	"math"
+
+	"reel/pkg/take"
+)
+
+type Rational struct {
+	Num int `json:"num"`
+	Den int `json:"den"`
+}
+
+func (r Rational) FPS() float64 {
+	if r.Den <= 0 {
+		return float64(r.Num)
+	}
+	return float64(r.Num) / float64(r.Den)
+}
+
+func (r Rational) MsToFrame(ms int64) int {
+	fps := r.FPS()
+	if fps <= 0 {
+		return 0
+	}
+	return int(math.Round(float64(ms) * fps / 1000.0))
+}
+
+func (r Rational) FrameToMs(frame int) int64 {
+	fps := r.FPS()
+	if fps <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(frame) * 1000.0 / fps))
+}
+
+type Rect struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+type ClipKind string
+
+const (
+	ClipTitleCard ClipKind = "title_card"
+	ClipSegment   ClipKind = "segment"
+)
+
+type FocusSource string
+
+const (
+	FocusExplicitRect  FocusSource = "explicit_rect"
+	FocusUIBounds      FocusSource = "ui_bounds"
+	FocusCursorCluster FocusSource = "cursor_cluster"
+	FocusFullViewport  FocusSource = "full_viewport"
+)
+
+type TitleCardClip struct {
+	Eyebrow  string `json:"eyebrow,omitempty"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+	Footer   string `json:"footer,omitempty"`
+}
+
+type CameraKeyframe struct {
+	ID          string              `json:"id"`
+	StartFrame  int                 `json:"start_frame"`
+	PeakFrame   int                 `json:"peak_frame"`
+	HoldEnd     int                 `json:"hold_end_frame"`
+	EndFrame    int                 `json:"end_frame"`
+	FocusRect   take.NormalizedRect `json:"focus_rect"`
+	FocusSource FocusSource         `json:"focus_source"`
+	Zoom        float64             `json:"zoom"`
+	Spotlight   float64             `json:"spotlight"`
+}
+
+type CalloutClip struct {
+	ID         string `json:"id"`
+	StartFrame int    `json:"start_frame"`
+	EndFrame   int    `json:"end_frame"`
+	Title      string `json:"title"`
+	Subtitle   string `json:"subtitle,omitempty"`
+	Position   string `json:"position"`
+}
+
+type SegmentClip struct {
+	TakeID       string           `json:"take_id"`
+	TakeDir      string           `json:"take_dir"`
+	SourcePath   string           `json:"source_path"`
+	SourceKind   take.SourceKind  `json:"source_kind"`
+	SourceWidth  int              `json:"source_width"`
+	SourceHeight int              `json:"source_height"`
+	SourceInMs   int64            `json:"source_in_ms"`
+	PlaybackRate float64          `json:"playback_rate"`
+	FrameRect    Rect             `json:"frame_rect"`
+	CornerRadius float64          `json:"corner_radius"`
+	Scale        float64          `json:"scale"`
+	CameraTrack  []CameraKeyframe `json:"camera_track,omitempty"`
+	Callouts     []CalloutClip    `json:"callouts,omitempty"`
+}
+
+type Clip struct {
+	ID         string         `json:"id"`
+	Kind       ClipKind       `json:"kind"`
+	StartFrame int            `json:"start_frame"`
+	EndFrame   int            `json:"end_frame"`
+	TitleCard  *TitleCardClip `json:"title_card,omitempty"`
+	Segment    *SegmentClip   `json:"segment,omitempty"`
+}
+
+type TransitionClip struct {
+	ID         string `json:"id"`
+	Style      string `json:"style"`
+	StartFrame int    `json:"start_frame"`
+	EndFrame   int    `json:"end_frame"`
+	FromClipID string `json:"from_clip_id"`
+	ToClipID   string `json:"to_clip_id"`
+}
+
+type AudioClip struct {
+	ID         string  `json:"id"`
+	Path       string  `json:"path"`
+	StartFrame int     `json:"start_frame"`
+	EndFrame   int     `json:"end_frame"`
+	GainDB     float64 `json:"gain_db"`
+	Loop       bool    `json:"loop,omitempty"`
+}
+
+type SampleKind string
+
+const (
+	SampleTitle      SampleKind = "title"
+	SampleCameraPeak SampleKind = "camera_peak"
+	SampleCallout    SampleKind = "callout"
+	SampleTransition SampleKind = "transition"
+	SampleSegment    SampleKind = "segment"
+	SampleEnd        SampleKind = "end"
+)
+
+type SamplePoint struct {
+	NodeID string     `json:"node_id"`
+	Label  string     `json:"label"`
+	Kind   SampleKind `json:"kind"`
+	Frame  int        `json:"frame"`
+	TimeMs int64      `json:"time_ms"`
+}
+
+type DiagnosticSeverity string
+
+const (
+	SeverityError   DiagnosticSeverity = "error"
+	SeverityWarning DiagnosticSeverity = "warning"
+	SeverityInfo    DiagnosticSeverity = "info"
+)
+
+type Diagnostic struct {
+	Severity DiagnosticSeverity `json:"severity"`
+	Code     string             `json:"code"`
+	NodeID   string             `json:"node_id,omitempty"`
+	Message  string             `json:"message"`
+}
+
+type Timeline struct {
+	ProjectID       string           `json:"project_id"`
+	Title           string           `json:"title"`
+	ThemeID         string           `json:"theme_id"`
+	Width           int              `json:"width"`
+	Height          int              `json:"height"`
+	FPS             Rational         `json:"fps"`
+	TotalFrames     int              `json:"total_frames"`
+	DurationMs      int64            `json:"duration_ms"`
+	SafeArea        Rect             `json:"safe_area"`
+	Clips           []Clip           `json:"clips"`
+	Transitions     []TransitionClip `json:"transitions,omitempty"`
+	AudioMix        []AudioClip      `json:"audio_mix,omitempty"`
+	SemanticSamples []SamplePoint    `json:"semantic_samples,omitempty"`
+}
