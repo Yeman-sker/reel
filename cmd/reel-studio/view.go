@@ -37,6 +37,10 @@ var (
 
 func (a *studioApp) view(c *ui.Context) {
 	c.Root().Background(colBgApp)
+	if a.ctrl == nil {
+		a.viewWelcome(c)
+		return
+	}
 
 	// Keyboard transport shortcuts: Space (play/pause), Left/Right (±1 frame, Shift ±10)
 	if c.Root().Shortcut(0, ui.KeySpace) {
@@ -166,9 +170,42 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 	_, activeCam, hasCam := a.ctrl.SelectedCameraKeyframe()
 
 	ui.Column(c).Grow(1).FillHeight().Background(colBgWell).Children(func() {
-		// Main preview viewport
+		// Main preview viewport (supports direct mouse drag & 4-corner resize on Focus Guide)
 		ui.Box(c).Grow(1).FillWidth().Padding(18, 22, 12, 22).Children(func() {
-			ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			vp := ui.Box(c.Key("viewport-canvas")).Fill()
+			if hasGuide && hasCam {
+				if px, py, ok := vp.PointerPosition(); ok {
+					pressed := vp.Pressed()
+					vt, vtOK := a.ctrl.ActiveViewportTransform(a.lastDstRect)
+					if a.ctrl.DragActive {
+						if vtOK {
+							if nx, ny, nOK := studio.ViewportToSourceNormalized(float64(px), float64(py), vt); nOK {
+								a.ctrl.UpdateFocusDrag(nx, ny)
+							}
+						}
+						if !pressed {
+							_ = a.ctrl.EndFocusDrag()
+						}
+					} else {
+						hit := studio.HitTestFocusHandle(float64(px), float64(py), a.lastGuideRect, 14)
+						a.hoverHandle = hit
+						if pressed && !a.wasPressed && hit != studio.HandleNone && vtOK {
+							if nx, ny, nOK := studio.ViewportToSourceNormalized(float64(px), float64(py), vt); nOK {
+								a.ctrl.BeginFocusDrag(hit, nx, ny)
+							}
+						}
+					}
+					a.wasPressed = pressed
+					if a.ctrl.DragActive || a.hoverHandle != studio.HandleNone {
+						vp.Cursor(ui.CursorPointer)
+					}
+				} else if a.ctrl.DragActive && !vp.Pressed() {
+					_ = a.ctrl.EndFocusDrag()
+					a.wasPressed = false
+				}
+			}
+
+			vp.Draw(func(p *ui.Painter, r ui.Rect) {
 				if bm == nil || tl == nil || tl.Width <= 0 || tl.Height <= 0 {
 					return
 				}
@@ -185,12 +222,13 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 				}
 				dst.X = r.X + (r.W-dst.W)/2
 				dst.Y = r.Y + (r.H-dst.H)/2
+				a.lastDstRect = renderir.Rect{X: float64(dst.X), Y: float64(dst.Y), W: float64(dst.W), H: float64(dst.H)}
 
 				p.Shadow(dst, 10, 0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.55))
 				p.Clip(dst, 10, func() {
 					p.Image(bm, dst, ui.FillBox)
 
-					// Restrained focus guide overlay when a Camera Cue is selected
+					// Interactive focus guide overlay when a Camera Cue is selected
 					if hasGuide && hasCam {
 						sx := dst.W / float32(tl.Width)
 						sy := dst.H / float32(tl.Height)
@@ -200,19 +238,32 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 							W: float32(guideRect.W) * sx,
 							H: float32(guideRect.H) * sy,
 						}
-						p.Stroke(gr, ui.RGBA(88, 180, 232, 0.85), 6, 1.5)
-						drawCornerBrackets(p, gr, 14, colIce)
+						a.lastGuideRect = renderir.Rect{X: float64(gr.X), Y: float64(gr.Y), W: float64(gr.W), H: float64(gr.H)}
 
-						tag := fmt.Sprintf("FOCUS  %s  ·  %.2fx", activeCam.ID, activeCam.Zoom)
-						tw, th := p.MeasureText(280, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colTextPrimary})
-						tx := gr.X + 8
-						ty := gr.Y + 8
+						if a.ctrl.DragActive || a.hoverHandle == studio.HandleMove {
+							p.Fill(gr, ui.RGBA(88, 180, 232, 0.08), 6)
+						}
+						p.Stroke(gr, ui.RGBA(88, 180, 232, 0.90), 6, 1.5)
+						drawCornerBrackets(p, gr, 14, colIce)
+						drawCornerHandles(p, gr, a.hoverHandle, a.ctrl.DragHandle)
+
+						curFocus := activeCam.FocusRect
+						if a.ctrl.DragActive {
+							curFocus = a.ctrl.DragPreviewRect
+						}
+						fcx, fcy := curFocus.Center()
+						tag := fmt.Sprintf("FOCUS  %s  ·  %.2fx  ·  (%.2f, %.2f)", activeCam.ID, activeCam.Zoom, fcx, fcy)
+						tw, th := p.MeasureText(340, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colTextPrimary})
+						tx := gr.X + 10
+						ty := gr.Y + 10
 						if tx+tw+16 > dst.X+dst.W {
 							tx = dst.X + dst.W - tw - 20
 						}
-						p.Fill(ui.Rect{X: tx, Y: ty, W: tw + 14, H: th + 8}, ui.RGBA(14, 18, 26, 0.84), 5)
+						p.Fill(ui.Rect{X: tx, Y: ty, W: tw + 14, H: th + 8}, ui.RGBA(14, 18, 26, 0.86), 5)
 						p.Stroke(ui.Rect{X: tx, Y: ty, W: tw + 14, H: th + 8}, colIceBorder, 5, 1)
 						p.RichText(tx+7, ty+4, tw+4, ui.Span{Text: tag, Size: 11, Weight: 600, Color: colIce})
+					} else {
+						a.lastGuideRect = renderir.Rect{}
 					}
 				})
 				p.Stroke(dst, colHairlineHi, 10, 1)
@@ -679,6 +730,96 @@ func drawCornerBrackets(p *ui.Painter, r ui.Rect, arm float32, col ui.Color) {
 	// Bottom-right
 	p.Line(r.X+r.W-arm, r.Y+r.H, r.X+r.W, r.Y+r.H, w, col)
 	p.Line(r.X+r.W, r.Y+r.H-arm, r.X+r.W, r.Y+r.H, w, col)
+}
+
+func drawCornerHandles(p *ui.Painter, r ui.Rect, hovered, active studio.FocusHandle) {
+	pts := []struct {
+		h    studio.FocusHandle
+		x, y float32
+	}{
+		{studio.HandleTL, r.X, r.Y},
+		{studio.HandleTR, r.X + r.W, r.Y},
+		{studio.HandleBL, r.X, r.Y + r.H},
+		{studio.HandleBR, r.X + r.W, r.Y + r.H},
+	}
+	for _, pt := range pts {
+		hl := pt.h == hovered || pt.h == active
+		sz := float32(9)
+		fill := colBgPanel
+		stroke := colIce
+		if hl {
+			sz = 12
+			fill = colIce
+			stroke = ui.RGB(255, 255, 255)
+		}
+		box := ui.Rect{X: pt.x - sz/2, Y: pt.y - sz/2, W: sz, H: sz}
+		p.Fill(box, fill, 3)
+		p.Stroke(box, stroke, 3, 1.8)
+	}
+}
+
+func (a *studioApp) viewWelcome(c *ui.Context) {
+	ui.Column(c).Fill().Background(colBgApp).Children(func() {
+		// Minimal top titlebar inset
+		ui.Row(c).Height(48).FillWidth().Background(colBgPanel).Padding(0, 20, 0, 84).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Box(c).Size(8, 8).Radius(4).Background(colIce)
+			ui.Text(c, "REEL STUDIO").FontSize(12).FontWeight(700).TextColor(colTextSec)
+		})
+		ui.Box(c).Height(1).FillWidth().Background(colHairline)
+
+		// Centered restrained studio welcome card
+		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Padding(32).Children(func() {
+			ui.Column(c).
+				Width(480).
+				Padding(34, 36).
+				Radius(14).
+				Background(colBgPanel).
+				Border(1, colHairlineHi).
+				AlignItems(ui.Center).
+				Gap(16).
+				Children(func() {
+					// Minimalist viewfinder emblem
+					ui.Box(c).Size(64, 48).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Fill(r, colBgWell, 10)
+						p.Stroke(r, colHairlineHi, 10, 1)
+						inner := ui.Rect{X: r.X + 12, Y: r.Y + 10, W: r.W - 24, H: r.H - 20}
+						drawCornerBrackets(p, inner, 9, colIce)
+						p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIce, 3)
+					})
+
+					ui.Text(c, "Reel Studio").FontSize(26).FontWeight(700).TextColor(colTextPrimary)
+					ui.Text(c, "Deterministic refinement workbench for product demos & showreels.").FontSize(13).TextColor(colTextSec)
+
+					if a.openErr != "" {
+						ui.Box(c).FillWidth().Padding(8, 12).Radius(8).Background(colAmberSoft).Border(1, colHairline).Children(func() {
+							ui.Text(c, a.openErr).FontSize(12).TextColor(colAmber)
+						})
+					}
+
+					openBtn := ui.Box(c.Key("welcome-open")).
+						Padding(10, 22).
+						Radius(8).
+						Background(colIceSoft).
+						Border(1, colIceBorder).
+						Cursor(ui.CursorPointer).
+						Children(func() {
+							ui.Text(c, "Open project.reel.json...").FontSize(13).FontWeight(600).TextColor(colIce)
+						})
+					if openBtn.Clicked() {
+						a.promptOpenProject()
+					}
+
+					ui.Box(c).Height(1).FillWidth().Background(colHairline)
+
+					ui.Column(c).FillWidth().Gap(6).Children(func() {
+						ui.Text(c, "QUICK START").FontSize(10).FontWeight(700).TextColor(colTextMuted)
+						ui.Text(c, "• CLI launch:  reel-studio --project path/to/project.reel.json").FontSize(12).TextColor(colTextSec)
+						ui.Text(c, "• Drag focus box or corners in viewport to write declarative overrides").FontSize(12).TextColor(colTextSec)
+						ui.Text(c, "• Space to Play/Pause · ← / → to step frames · Export Still / Sheet / MP4").FontSize(12).TextColor(colTextSec)
+					})
+				})
+		})
+	})
 }
 
 func round2(v float64) float64 {

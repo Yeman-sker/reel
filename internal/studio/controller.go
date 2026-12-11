@@ -17,6 +17,7 @@ import (
 	"reel/internal/sink"
 	"reel/pkg/authoring"
 	"reel/pkg/renderir"
+	"reel/pkg/take"
 	"reel/pkg/theme"
 )
 
@@ -54,6 +55,13 @@ type Controller struct {
 	ShowFocusOverlay bool
 	ShowDiagnostics  bool
 	SelectedNodeID   string
+
+	DragActive      bool
+	DragHandle      FocusHandle
+	DragInitialRect take.NormalizedRect
+	DragPreviewRect take.NormalizedRect
+	DragStartNormX  float64
+	DragStartNormY  float64
 
 	Exporting      bool
 	ExportProgress float64
@@ -408,6 +416,8 @@ func (c *Controller) SelectedCameraKeyframe() (*renderir.SegmentClip, *renderir.
 func (c *Controller) ActiveFocusGuideStageRect() (renderir.Rect, bool) {
 	c.mu.Lock()
 	show := c.ShowFocusOverlay
+	dragging := c.DragActive
+	previewRect := c.DragPreviewRect
 	c.mu.Unlock()
 	if !show {
 		return renderir.Rect{}, false
@@ -416,12 +426,16 @@ func (c *Controller) ActiveFocusGuideStageRect() (renderir.Rect, bool) {
 	if !ok || !cam.FocusRect.Valid() {
 		return renderir.Rect{}, false
 	}
+	displayRect := cam.FocusRect
+	if dragging && previewRect.Valid() {
+		displayRect = previewRect
+	}
 	cx, cy := cam.FocusRect.Center()
 	srcW := float64(seg.SourceWidth)
 	srcH := float64(seg.SourceHeight)
 	crop := eval.ComputeCameraCrop(srcW, srcH, cx, cy, cam.Zoom)
 	local := eval.ProjectFocusToFrame(
-		cam.FocusRect,
+		displayRect,
 		srcW,
 		srcH,
 		crop,

@@ -114,4 +114,26 @@ func TestVideoFrameSourceDualMode(t *testing.T) {
 	if r1 != r2 {
 		t.Fatalf("expected LRU cache hit to return identical *image.RGBA pointer")
 	}
+
+	// Backward seek + out-of-bounds clamping (beyond duration & negative timestamp)
+	rBack, err := randSrc.FrameAt(ctx, 100)
+	if err != nil || rBack.Bounds().Dx() != 320 {
+		t.Fatalf("backward seek FrameAt(100) failed: %v", err)
+	}
+	rClampHi, err := randSrc.FrameAt(ctx, 99999)
+	if err != nil || rClampHi.Bounds().Dx() != 320 {
+		t.Fatalf("out-of-bounds high FrameAt(99999) failed: %v", err)
+	}
+	rClampLo, err := randSrc.FrameAt(ctx, -50)
+	if err != nil || rClampLo.Bounds().Dx() != 320 {
+		t.Fatalf("out-of-bounds low FrameAt(-50) failed: %v", err)
+	}
+
+	// Close idempotency & post-close guard
+	if err := randSrc.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if err := randSrc.Close(); err != nil {
+		t.Fatalf("second Close failed: %v", err)
+	}
 }

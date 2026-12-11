@@ -55,7 +55,7 @@ func Open(path string, kind take.SourceKind, opts Options) (FrameSource, error) 
 	case take.SourceImage:
 		return openImageSource(path, opts.Mode)
 	case take.SourceVideo:
-		return openVideoSource(path, opts)
+		return openPlatformVideoSource(path, opts)
 	default:
 		return nil, fmt.Errorf("mediadecode: unsupported source kind %q", kind)
 	}
@@ -257,7 +257,7 @@ type videoSource struct {
 	seqCurrent *image.RGBA
 }
 
-func openVideoSource(path string, opts Options) (FrameSource, error) {
+func openFFmpegVideoSource(path string, opts Options) (FrameSource, error) {
 	spec, err := probeVideoFFprobe(path)
 	if err != nil {
 		return nil, err

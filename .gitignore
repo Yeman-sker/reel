@@ -2,6 +2,7 @@
 /reel
 /reel-mcp
 /reel-studio
+build/
 .build/
 *.exe
 *.out
