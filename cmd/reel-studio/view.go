@@ -70,10 +70,16 @@ func (a *studioApp) view(c *ui.Context) {
 func (a *studioApp) viewTopBar(c *ui.Context) {
 	diagCount := len(a.ctrl.Diagnostics)
 	statusDot := colStatusGreen
-	diagTip := "全部检查正常 · 0 诊断"
+	fullTitle := "Reel Studio"
+	shortTitle := "Reel Studio"
+	if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
+		fullTitle = a.ctrl.Project.Title
+		shortTitle = shortProjectTitle(a.ctrl.Project.Title)
+	}
+	diagTip := fullTitle + " · 全部检查正常"
 	if diagCount > 0 {
 		statusDot = colStatusAmber
-		diagTip = fmt.Sprintf("发现 %d 项编译诊断 · 点击查看", diagCount)
+		diagTip = fmt.Sprintf("%s · %d 项诊断", fullTitle, diagCount)
 	}
 
 	ui.Row(c).
@@ -83,7 +89,7 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 		AlignItems(ui.Center).
 		Gap(6).
 		Children(func() {
-			// Compact brand bar (26px height, 9px radius, 11.5pt)
+			// Ultra-clean project pill: ● <ShortName> (full title & diagnostics live implicitly in Tooltip)
 			brandPill := ui.Row(c.Key("brand-pill")).
 				Height(26).
 				Padding(0, 10).
@@ -100,11 +106,7 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 				}).
 				Children(func() {
 					ui.Box(c).Size(6, 6).Radius(3).Background(statusDot)
-					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(11.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
-					if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
-						ui.Text(c, "·").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
-						ui.Text(c, a.ctrl.Project.Title).Font(fontUI).FontSize(11).FontWeight(400).TextColor(colInkSecondary).SingleLine()
-					}
+					ui.Text(c, shortTitle).Font(fontDisplay).FontSize(11.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 				})
 			if brandPill.Clicked() {
 				a.ctrl.ShowDiagnostics = !a.ctrl.ShowDiagnostics
@@ -389,8 +391,8 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 			drawGlassIsland(p, r, radiusIsland)
 		}).
 		Children(func() {
-			// Header: T1 14pt / 600 (-0.2 tracking) node title + 24x24px pure-icon Reset button
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			// Header: T1 14pt / 600 (-0.2 tracking) node title + conditional 24x24px Reset icon (clean whitespace when default)
+			ui.Row(c).FillWidth().Height(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(14).FontWeight(600).LetterSpacing(-0.2).TextColor(colInkPrimary).SingleLine()
 				ui.Spacer(c)
 				if hasOv {
@@ -413,17 +415,18 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 					if resetBtn.Clicked() {
 						_ = a.ctrl.ResetOverride(node.ID)
 					}
-				} else {
-					ui.Box(c).Size(18, 18).Draw(func(p *ui.Painter, r ui.Rect) {
-						drawIconSliders(p, r, colInkSecondary)
-					})
 				}
 			})
 
-			// 舞台主题 (Theme Pack): T4 10pt / 400 receded section label
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "舞台主题").Font(fontUI).FontSize(10).FontWeight(400).LetterSpacing(0.4).TextColor(colInkSection).SingleLine()
-				ui.Row(c).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center).Children(func() {
+			// Self-explanatory segmented controls (labels live implicitly in hover Tooltip)
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				themeSeg := ui.Row(c.Key("seg-theme")).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center)
+				themeHovered := themeSeg.Hovered()
+				themeSeg.Draw(func(p *ui.Painter, r ui.Rect) {
+					if themeHovered || a.isForcedTooltip("seg-theme") {
+						a.registerTooltip("seg-theme", "舞台主题", "", r, tipBelow)
+					}
+				}).Children(func() {
 					curTheme := a.ctrl.Project.Theme
 					if curTheme == "" {
 						curTheme = theme.DefaultID
@@ -435,12 +438,14 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 						_ = a.ctrl.SetTheme(theme.StudioID)
 					}
 				})
-			})
 
-			// 画幅比例 (Aspect Ratio): T4 10pt / 400 receded section label
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "画幅比例").Font(fontUI).FontSize(10).FontWeight(400).LetterSpacing(0.4).TextColor(colInkSection).SingleLine()
-				ui.Row(c).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center).Children(func() {
+				aspectSeg := ui.Row(c.Key("seg-aspect")).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center)
+				aspectHovered := aspectSeg.Hovered()
+				aspectSeg.Draw(func(p *ui.Painter, r ui.Rect) {
+					if aspectHovered || a.isForcedTooltip("seg-aspect") {
+						a.registerTooltip("seg-aspect", "画幅比例", "", r, tipBelow)
+					}
+				}).Children(func() {
 					curAspect := a.ctrl.Project.Output.Aspect
 					if curAspect == "" {
 						curAspect = authoring.Aspect16x9
@@ -550,17 +555,27 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 	dock := ui.Box(c.Key("filmstrip-dock")).Height(98).FillWidth()
 
 	a.hoverCueID = ""
+	a.hoverClipID = ""
 	if px, py, ok := dock.PointerPosition(); ok {
 		pressed := dock.Pressed()
 		padX := float32(12)
 		innerW := max(a.lastTimelineW-padX*2, 1)
 
-		// Detect hover over Cue pearl dots (bottom band y >= 72)
+		// Detect hover over Cue pearl dots (bottom band y >= 70)
 		if py >= 70 {
 			for _, cue := range cues {
 				cx := padX + (float32(cue.Anchor)/float32(max(tl.TotalFrames-1, 1)))*innerW
 				if math.Abs(float64(px-cx)) <= 12 {
 					a.hoverCueID = cue.ID
+					break
+				}
+			}
+		} else if py >= 22 && py < 70 {
+			// Detect hover over filmstrip clip cards (shows clip title implicitly on hover)
+			hoverF := int(math.Round(clampRange(float64(px-padX)/float64(innerW), 0, 1) * float64(tl.TotalFrames-1)))
+			for _, cl := range clips {
+				if hoverF >= cl.StartFrame && hoverF <= cl.EndFrame {
+					a.hoverClipID = cl.ID
 					break
 				}
 			}
@@ -601,8 +616,8 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 		innerW := max(r.W-padX*2, 1)
 		x0 := r.X + padX
 
-		// 1. Compact 14px time ruler (y = r.Y + 8 .. r.Y + 22, 10pt SF Mono)
-		rulerY := r.Y + 8
+		// 1. Minimalist tick-only ruler (zero explicit number clutter; time lives in Transport & Tooltip)
+		rulerY := r.Y + 10
 		stepSec := 2.0
 		if totalSec <= 4.0 {
 			stepSec = 1.0
@@ -615,20 +630,18 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 			}
 			tx := x0 + float32(sec/max(totalSec, 0.1))*innerW
 			isMajor := math.Abs(math.Mod(sec, stepSec)) < 0.01
-			tickH := float32(5)
-			tickCol := ui.RGBA(28, 34, 48, 0.12)
+			tickH := float32(4)
+			tickCol := ui.RGBA(28, 34, 48, 0.09)
 			if isMajor {
-				tickH = 11
-				tickCol = ui.RGBA(28, 34, 48, 0.18)
-				lbl := fmt.Sprintf("%d:%02d", int(sec)/60, int(sec)%60)
-				p.RichText(tx+4, rulerY, 44, ui.Span{Text: lbl, Size: 9.5, Weight: 400, Color: colInkRuler, Font: fontMono, Features: "tnum"})
+				tickH = 8
+				tickCol = ui.RGBA(28, 34, 48, 0.17)
 			}
 			p.Line(tx, rulerY, tx, rulerY+tickH, 1, tickCol)
 		}
 
-		// 2. Compact 44px filmstrip clip cards (9px radius, 11pt title, strict 9px thumbnail clip)
-		stripY := r.Y + 26
-		stripH := float32(44)
+		// 2. Compact 46px filmstrip clip cards (clean thumbnails; title appears ONLY when selected or hovered)
+		stripY := r.Y + 23
+		stripH := float32(46)
 		gap := float32(6)
 		for i, cl := range clips {
 			visStart := cl.StartFrame
@@ -663,21 +676,24 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 				p.Fill(card, colGlassCard, radiusBrand)
 				if tb := thumbs[cl.ID]; tb != nil {
 					p.Image(tb, card, ui.Cover)
-					p.Fill(card, ui.RGBA(248, 247, 252, 0.64), radiusBrand)
+					p.Fill(card, ui.RGBA(248, 247, 252, 0.58), radiusBrand)
 				}
-				clipWeight := 400
-				clipCol := colInkClipIdle
-				if selected {
-					clipWeight = 500
-					clipCol = colInkPrimary
+				// Implicit clip label: visible only when selected or hovered
+				if selected || a.hoverClipID == cl.ID {
+					clipWeight := 400
+					clipCol := colInkClipIdle
+					if selected {
+						clipWeight = 500
+						clipCol = colInkPrimary
+					}
+					p.RichText(card.X+9, card.Y+stripH-18, max(card.W-16, 20), ui.Span{
+						Text:   friendlyNodeName(cl.ID),
+						Size:   10.5,
+						Weight: clipWeight,
+						Color:  clipCol,
+						Font:   fontDisplay,
+					})
 				}
-				p.RichText(card.X+9, card.Y+stripH-18, max(card.W-16, 20), ui.Span{
-					Text:   friendlyNodeName(cl.ID),
-					Size:   10.5,
-					Weight: clipWeight,
-					Color:  clipCol,
-					Font:   fontDisplay,
-				})
 			})
 			if selected {
 				p.Stroke(card, colIrisMid, radiusBrand, 1.6)
@@ -744,88 +760,58 @@ func (a *studioApp) cueTooltipText(cue studio.NodeSummary) string {
 }
 
 func (a *studioApp) viewWelcome(c *ui.Context) {
-	ui.Column(c).Fill().Padding(10, 12, 12, 12).Children(func() {
-		// Minimal compact top bar (34px)
-		ui.Row(c).Height(34).FillWidth().Padding(0, 0, 0, 72).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Height(26).Padding(0, 10).AlignItems(ui.Center).Gap(6).Draw(func(p *ui.Painter, r ui.Rect) {
-				drawGlassIsland(p, r, radiusBrand)
-			}).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(colIrisMid)
-				ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(11.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
-			})
-		})
-
-		// Compact centered Luminous Pearl gallery card (16px radius, refined spacing)
-		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Column(c).
-				Width(388).
-				Padding(28, 30).
-				AlignItems(ui.Center).
-				Gap(14).
-				Draw(func(p *ui.Painter, r ui.Rect) {
-					drawGlassIsland(p, r, radiusIsland)
-				}).
-				Children(func() {
-					// Compact Pearl & Deep Iris viewfinder emblem (9px radius)
-					ui.Box(c).Size(54, 42).Draw(func(p *ui.Painter, r ui.Rect) {
-						p.Fill(r, colGlassSolid, radiusBrand)
-						p.Stroke(r, colIrisSoft, radiusBrand, 1)
-						inner := ui.Rect{X: r.X + 11, Y: r.Y + 9, W: r.W - 22, H: r.H - 18}
-						drawCornerBracketsRounded(p, inner, 8, 2.0, 2.5, colIrisDeep)
-						p.Fill(ui.Rect{X: r.X + r.W/2 - 5.5, Y: r.Y + r.H/2 - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
-						p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIrisRoyal, 3)
-					})
-
-					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(colInkPrimary).SingleLine()
-					ui.Text(c, "面向产品发布 Demo 与 Showreel 的精密精修台").Font(fontUI).FontSize(12).FontWeight(400).TextColor(colInkSecondary).SingleLine()
-
-					if a.openErr != "" {
-						ui.Box(c).FillWidth().Padding(7, 10).Radius(radiusSegItem).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
-							ui.Text(c, a.openErr).Font(fontUI).FontSize(11).TextColor(colIrisDeep)
-						})
-					}
-
-					// Compact 32px Linear Precision Violet (#5B55B4) Open button (T2 11.5pt / 500)
-					openBtn := ui.Row(c.Key("welcome-open")).
-						Height(32).
-						Padding(0, 20).
-						AlignItems(ui.Center).
-						Justify(ui.Center).
-						Cursor(ui.CursorPointer)
-					openHovered := openBtn.Hovered()
-					openPressed := openBtn.Pressed()
-					openBtn.
-						Draw(func(p *ui.Painter, r ui.Rect) {
-							drawPrimaryIrisButton(p, r, radiusBrand, openHovered, openPressed)
-						}).
-						Children(func() {
-							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colGlassSolid).SingleLine()
-						})
-					if openBtn.Clicked() {
-						a.promptOpenProject()
-					}
-
-					ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
-
-					// T4: 10pt shortcut hints (500 keycap + 400 muted description)
-					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "Space").Font(fontMono).FontSize(10).FontWeight(500).TextColor(colInkValue).SingleLine()
-							ui.Text(c, "播放").Font(fontUI).FontSize(10).FontWeight(400).TextColor(colInkRuler).SingleLine()
-						})
-						ui.Text(c, "·").Font(fontUI).FontSize(10).TextColor(colInkMuted).SingleLine()
-						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "←/→").Font(fontMono).FontSize(10).FontWeight(500).TextColor(colInkValue).SingleLine()
-							ui.Text(c, "逐帧").Font(fontUI).FontSize(10).FontWeight(400).TextColor(colInkRuler).SingleLine()
-						})
-						ui.Text(c, "·").Font(fontUI).FontSize(10).TextColor(colInkMuted).SingleLine()
-						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "M").Font(fontMono).FontSize(10).FontWeight(500).TextColor(colInkValue).SingleLine()
-							ui.Text(c, "静音").Font(fontUI).FontSize(10).FontWeight(400).TextColor(colInkRuler).SingleLine()
-						})
-					})
+	// Ultra-clean gallery welcome: zero duplicate topbar badge, zero manual shortcut footer, zero verbose subtitle
+	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Column(c).
+			Width(320).
+			Padding(34, 30).
+			AlignItems(ui.Center).
+			Gap(16).
+			Draw(func(p *ui.Painter, r ui.Rect) {
+				drawGlassIsland(p, r, radiusIsland)
+			}).
+			Children(func() {
+				// Compact Pearl & Deep Iris viewfinder emblem (9px radius)
+				ui.Box(c).Size(54, 42).Draw(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(r, colGlassSolid, radiusBrand)
+					p.Stroke(r, colIrisSoft, radiusBrand, 1)
+					inner := ui.Rect{X: r.X + 11, Y: r.Y + 9, W: r.W - 22, H: r.H - 18}
+					drawCornerBracketsRounded(p, inner, 8, 2.0, 2.5, colIrisDeep)
+					p.Fill(ui.Rect{X: r.X + r.W/2 - 5.5, Y: r.Y + r.H/2 - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
+					p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIrisRoyal, 3)
 				})
-		})
+
+				ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(colInkPrimary).SingleLine()
+
+				if a.openErr != "" {
+					ui.Box(c).FillWidth().Padding(7, 10).Radius(radiusSegItem).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
+						ui.Text(c, a.openErr).Font(fontUI).FontSize(11).TextColor(colIrisDeep)
+					})
+				}
+
+				// Clean 32px Linear Precision Violet (#5B55B4) CTA: "打开项目" (file spec lives implicitly in Tooltip)
+				openBtn := ui.Row(c.Key("welcome-open")).
+					Height(32).
+					Padding(0, 24).
+					AlignItems(ui.Center).
+					Justify(ui.Center).
+					Cursor(ui.CursorPointer)
+				openHovered := openBtn.Hovered()
+				openPressed := openBtn.Pressed()
+				openBtn.
+					Draw(func(p *ui.Painter, r ui.Rect) {
+						drawPrimaryIrisButton(p, r, radiusBrand, openHovered, openPressed)
+						if openHovered || a.isForcedTooltip("welcome-open") {
+							a.registerTooltip("welcome-open", "选择 project.reel.json 工程文件", "", r, tipBelow)
+						}
+					}).
+					Children(func() {
+						ui.Text(c, "打开项目").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colGlassSolid).SingleLine()
+					})
+				if openBtn.Clicked() {
+					a.promptOpenProject()
+				}
+			})
 	})
 }
 

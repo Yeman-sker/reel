@@ -120,6 +120,7 @@ func drawPrimaryIrisButton(p *ui.Painter, r ui.Rect, rad float32, hovered, press
 
 type sliderDragState struct {
 	dragging bool
+	hovered  bool
 	value    float64
 	lastW    float32
 }
@@ -143,14 +144,20 @@ func (a *studioApp) precisionSlider(
 	}
 
 	ui.Column(c.Key("ps-"+key)).FillWidth().Gap(5).Children(func() {
+		valCol := colInkSecondary
+		if st.hovered || st.dragging {
+			valCol = colInkPrimary
+		}
+
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(11.5).FontWeight(400).TextColor(colInkLabel).SingleLine()
 			ui.Spacer(c)
-			ui.Text(c, valText).Font(fontMono).FontSize(10.5).FontWeight(400).FontFeatures("tnum").TextColor(colInkValue).SingleLine()
+			ui.Text(c, valText).Font(fontMono).FontSize(10.5).FontWeight(400).FontFeatures("tnum").TextColor(valCol).SingleLine()
 		})
 
 		trackEl := ui.Box(c.Key("ps-track-" + key)).Height(18).FillWidth().Cursor(ui.CursorPointer)
 		hovered := trackEl.Hovered()
+		st.hovered = hovered
 		if px, _, ok := trackEl.PointerPosition(); ok {
 			pressed := trackEl.Pressed()
 			if pressed {

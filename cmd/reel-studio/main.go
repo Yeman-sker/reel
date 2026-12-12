@@ -36,6 +36,7 @@ type studioApp struct {
 	lastTimelineW  float32
 	hoverHandle    studio.FocusHandle
 	hoverCueID     string
+	hoverClipID    string
 	wasPressed     bool
 	scrubbingTrack bool
 	openErr        string
@@ -312,6 +313,20 @@ func runVerifyShots(app *studioApp, outDir string) {
 	})
 
 	mygo.App.Quit()
+}
+
+// shortProjectTitle strips long subtitles after "—", " - ", or "|" for the ultra-clean topbar badge.
+func shortProjectTitle(title string) string {
+	t := strings.TrimSpace(title)
+	if t == "" {
+		return "Untitled"
+	}
+	for _, sep := range []string{"—", "–", " - ", " | "} {
+		if idx := strings.Index(t, sep); idx > 0 {
+			return strings.TrimSpace(t[:idx])
+		}
+	}
+	return t
 }
 
 // friendlyNodeName turns raw node IDs like "cam-share-drawer" or "seg-today"
