@@ -86,26 +86,36 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 			drawGlassIsland(p, r, radiusTransport)
 		}).
 		Children(func() {
-			// Magnetic Hover Pill group for [Prev, Play/Pause, Next]
+			// Magnetic Hover Pill group for [Prev, Play/Pause, Next] (exact 80px width = 3*24 + 2*4)
 			const btnSize = float32(24)
 			const btnGap = float32(4)
+			const stride = btnSize + btnGap
+			const groupW = btnSize*3 + btnGap*2
 
-			prevEl := ui.Box(c.Key("tr-prev")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
-			playEl := ui.Box(c.Key("tr-play")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
-			nextEl := ui.Box(c.Key("tr-next")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
-
-			prevH, prevP := prevEl.Hovered() || a.isVerifyHovered("tr-prev"), prevEl.Pressed()
-			playH, playP := playEl.Hovered() || a.isVerifyHovered("tr-play"), playEl.Pressed()
-			nextH, nextP := nextEl.Hovered() || a.isVerifyHovered("tr-next"), nextEl.Pressed()
+			navGroup := ui.Row(c.Key("transport-nav-group")).
+				Width(groupW).
+				Height(btnSize).
+				AlignItems(ui.Center).
+				Gap(btnGap)
 
 			hoverIdx := -1
 			switch {
-			case prevH:
+			case a.isVerifyHovered("tr-prev"):
 				hoverIdx = 0
-			case playH:
+			case a.isVerifyHovered("tr-play"):
 				hoverIdx = 1
-			case nextH:
+			case a.isVerifyHovered("tr-next"):
 				hoverIdx = 2
+			default:
+				if px, py, ok := navGroup.PointerPosition(); ok && px >= 0 && px <= groupW && py >= 0 && py <= btnSize {
+					idx := int(px / stride)
+					if idx < 0 {
+						idx = 0
+					} else if idx > 2 {
+						idx = 2
+					}
+					hoverIdx = idx
+				}
 			}
 
 			if hoverIdx >= 0 {
@@ -131,13 +141,9 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 			pillIdx := float32(clampRange(st.hoverIdxSpring.pos, -0.08, 2.08))
 			pillAlpha := float32(clampRange(st.hoverAlphaSpring.pos, 0, 1))
 
-			ui.Row(c.Key("transport-nav-group")).
-				Height(btnSize).
-				AlignItems(ui.Center).
-				Gap(btnGap).
+			navGroup.
 				Draw(func(p *ui.Painter, r ui.Rect) {
 					if pillAlpha > 0.02 {
-						stride := btnSize + btnGap
 						pillRect := ui.Rect{
 							X: r.X + pillIdx*stride,
 							Y: r.Y,
@@ -151,7 +157,9 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 					}
 				}).
 				Children(func() {
-					// Prev button
+					// Prev button (true child of transport-nav-group)
+					prevEl := ui.Box(c.Key("tr-prev")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
+					prevH, prevP := prevEl.Hovered() || a.isVerifyHovered("tr-prev"), prevEl.Pressed()
 					prevEl.Draw(func(p *ui.Painter, r ui.Rect) {
 						box := r
 						if prevP {
@@ -171,7 +179,9 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 						a.ctrl.Step(-1)
 					}
 
-					// Play / Pause button
+					// Play / Pause button (true child of transport-nav-group)
+					playEl := ui.Box(c.Key("tr-play")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
+					playH, playP := playEl.Hovered() || a.isVerifyHovered("tr-play"), playEl.Pressed()
 					playIcon := "play"
 					if a.ctrl.Playing {
 						playIcon = "pause"
@@ -206,7 +216,9 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 						a.ctrl.TogglePlay()
 					}
 
-					// Next button
+					// Next button (true child of transport-nav-group)
+					nextEl := ui.Box(c.Key("tr-next")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
+					nextH, nextP := nextEl.Hovered() || a.isVerifyHovered("tr-next"), nextEl.Pressed()
 					nextEl.Draw(func(p *ui.Painter, r ui.Rect) {
 						box := r
 						if nextP {
