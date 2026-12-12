@@ -241,24 +241,24 @@
 
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · 三大核心交互组件深度重构对比</div>
-    <h2 class="sec-title">滑块 × 播控 × 时间轴微交互重构（左：改前静态版｜右：改后弹性液态交互版）</h2>
-    <p class="sec-desc">三大核心交互模块已独立拆分为 <code>sliders.go</code>（中点双极填充 + `±3.5%` 磁吸基准刻度 + 弹簧轨高/圆柄 + 双击归零）、<code>transport.go</code>（磁性滑动悬停底 + 时间码按住左右微拖 Scrub 6px/帧）、<code>timeline.go</code>（弹性跟手播放针 + 顶部深紫墨时间码浮标 + 左下角磨砂微胶囊片段标 + 可直接拖拽调时的 Cue 珍珠点），全程锁满 60fps、静止 0 CPU 空转。</p>
+    <div class="sec-kicker">00 · Before vs After · 光学舞台浮岛 × macOS 原生高清墙纸升级对比</div>
+    <h2 class="sec-title">光学舞台浮岛 × macOS 原生 5K/6K HEIC 墙纸（左：改前自制背景｜右：改后原生墙纸 + 舞台浮岛）</h2>
+    <p class="sec-desc">引擎层新增 macOS 原生 <code>ImageIO</code> HEIC 高速解码器（<code>internal/eval/wallpaper_darwin.m</code>）与 <code>cover</code> 等比居中裁切缓存；Studio 主视口与播控条统一收入 16px 圆角「光学舞台浮岛（Optical Stage Island）」，右侧检查器新增 2×4 原生 macOS 高清墙纸缩略图选择器，点击 <code>&lt; 1ms</code> 异步无感切换。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
-          <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：右侧「时间微调」中点双极基准刻度（零左半填充）、左下角磨砂白「Share」微胶囊、播放针 `00:03.67` 跟随浮标与 11px Cue 珍珠悬停光环</div>
+          <div class="screen-name">聚焦精修态（Share Drawer · Mac Purple.heic）对比</div>
+          <div class="screen-note">重点看：16px 光学舞台浮岛将 12px 圆角视口与底部播控条融为一体、右侧 2×4 高清壁纸网格（选中带 `#5B55B4` 紫环）</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前静态组件版</span>
+            <span class="cmp-badge before">BEFORE · 改前程序化背景版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
               <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 弹性液态微交互版</span>
+            <span class="cmp-badge after">AFTER · 光学舞台浮岛 + macOS 原生墙纸</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
               <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
             </div>
@@ -268,18 +268,18 @@
 
       <div class="compare-pair">
         <div class="screen-head">
-          <div class="screen-name">默认主界面（Today）对比</div>
-          <div class="screen-note">重点看：「画面缩放」默认 1.00× 磁吸基准刻度、「时间微调」中点 0ms 基准锚点、底部「Today」磨砂微胶囊片段标</div>
+          <div class="screen-name">默认主界面（Today · Mac Purple.heic）对比</div>
+          <div class="screen-note">重点看：5K/6K 系统壁纸铺满舞台且与晨曦珍珠 × 鸢尾紫工作台浑然一体、画面缩放与时间微调双双对称居中</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前静态组件版</span>
+            <span class="cmp-badge before">BEFORE · 改前程序化背景版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/01-iris-default.png')">
               <img src="./shots/before/01-iris-default.png" alt="改前 默认态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 弹性液态微交互版</span>
+            <span class="cmp-badge after">AFTER · 光学舞台浮岛 + macOS 原生墙纸</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/01-iris-default.png')">
               <img src="./shots/01-iris-default.png" alt="改后 默认态" />
             </div>

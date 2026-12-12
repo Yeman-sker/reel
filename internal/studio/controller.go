@@ -572,6 +572,16 @@ func (c *Controller) SetAspect(aspect authoring.AspectRatio) error {
 	return c.recompileLocked()
 }
 
+func (c *Controller) SetWallpaper(path string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Project.Wallpaper = path
+	if err := c.enqueuePersistLocked(); err != nil {
+		return err
+	}
+	return c.recompileLocked()
+}
+
 func (c *Controller) UpdateOverride(nodeID string, mut func(ov *authoring.NodeOverride)) error {
 	if nodeID == "" {
 		return fmt.Errorf("studio: empty node id")

@@ -236,6 +236,7 @@ type Timeline struct {
 	ProjectID       string           `json:"project_id"`
 	Title           string           `json:"title"`
 	ThemeID         string           `json:"theme_id"`
+	Wallpaper       string           `json:"wallpaper,omitempty"`
 	Width           int              `json:"width"`
 	Height          int              `json:"height"`
 	FPS             Rational         `json:"fps"`

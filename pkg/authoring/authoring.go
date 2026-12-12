@@ -188,6 +188,7 @@ type Project struct {
 	ShowRipples      *bool                   `json:"show_ripples,omitempty"`
 	ShowKeystrokes   *bool                   `json:"show_keystrokes,omitempty"`
 	UseProductAccent *bool                   `json:"use_product_accent,omitempty"`
+	Wallpaper        string                  `json:"wallpaper,omitempty"`
 	Output           OutputSpec              `json:"output"`
 	Takes            map[string]string       `json:"takes"`
 	Composition      []Node                  `json:"composition"`

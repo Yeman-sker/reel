@@ -6,6 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"reel/pkg/authoring"
 	"reel/pkg/renderir"
@@ -505,10 +506,16 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 		})
 	}
 
+	wallpaper := strings.TrimSpace(in.Project.Wallpaper)
+	if wallpaper != "" && !filepath.IsAbs(wallpaper) && in.BaseDir != "" {
+		wallpaper = filepath.Join(in.BaseDir, wallpaper)
+	}
+
 	tl := &renderir.Timeline{
 		ProjectID:   in.Project.ID,
 		Title:       in.Project.Title,
 		ThemeID:     themeID,
+		Wallpaper:   wallpaper,
 		Width:       w,
 		Height:      h,
 		FPS:         fps,

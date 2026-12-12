@@ -153,9 +153,23 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 	guideRect, hasGuide := a.ctrl.ActiveFocusGuideStageRect()
 	_, activeCam, hasCam := a.ctrl.SelectedCameraKeyframe()
 
-	ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(10).Children(func() {
-		// Floating optical viewport (maximized area)
-		vp := ui.Box(c.Key("viewport-canvas")).Grow(1).FillWidth()
+	// Optical Stage Island: unifies the floating video canvas and bottom Transport Dock
+	// inside a single 16px-radius drafting-board mat aligned with Inspector & Timeline.
+	ui.Column(c.Key("optical-stage-island")).
+		Grow(1).
+		FillHeight().
+		Padding(18, 18, 12, 18).
+		AlignItems(ui.Center).
+		Gap(12).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(r, ui.RGBA(38, 33, 51, 0.034), radiusIsland)
+			inner := ui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: max(r.W-1.5, 0), H: max(r.H-1.5, 0)}
+			p.Stroke(inner, ui.RGBA(255, 255, 255, 0.72), max(radiusIsland-0.75, 0), 1.0)
+			p.Stroke(r, ui.RGBA(38, 33, 51, 0.06), radiusIsland, 1.0)
+		}).
+		Children(func() {
+			// Floating optical viewport (centered with breathing room inside the Stage Island)
+			vp := ui.Box(c.Key("viewport-canvas")).Grow(1).FillWidth()
 		if hasGuide && hasCam {
 			if px, py, ok := vp.PointerPosition(); ok {
 				pressed := vp.Pressed()
@@ -213,8 +227,8 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 			dst.Y = r.Y + (r.H-dst.H)/2
 			a.lastDstRect = renderir.Rect{X: float64(dst.X), Y: float64(dst.Y), W: float64(dst.W), H: float64(dst.H)}
 
-			const vpRadius = radiusViewport
-			p.Shadow(dst, vpRadius, 0, 18, 42, 0, colShadowViewport)
+			const vpRadius = float32(12)
+			p.Shadow(dst, vpRadius, 0, 16, 38, 0, colShadowViewport)
 			p.Shadow(dst, vpRadius, 0, 3, 10, 0, colShadowContact)
 			p.Clip(dst, vpRadius, func() {
 				p.Image(bm, dst, ui.FillBox)
@@ -257,10 +271,10 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 					a.lastGuideRect = renderir.Rect{}
 				}
 			})
-			p.Stroke(dst, ui.RGBA(255, 255, 255, 0.72), vpRadius, 1)
+			p.Stroke(dst, ui.RGBA(255, 255, 255, 0.55), vpRadius, 0.5)
 		})
 
-		// Compact floating frosted pearl transport bar (30px height, 12px radius)
+		// Compact 30px floating Transport Dock centered inside the Optical Stage Island footer
 		a.viewTransportPill(c)
 	})
 }
@@ -328,6 +342,9 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 						_ = a.ctrl.SetAspect(aspects[idx])
 					}
 				})
+
+				// Compact 2x4 native macOS HD wallpaper thumbnail grid
+				a.viewWallpaperPicker(c)
 			})
 
 			ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)

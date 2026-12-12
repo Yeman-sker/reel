@@ -204,6 +204,9 @@ func TestStudioAsyncFrameAndPersistNonBlocking(t *testing.T) {
 	if err := ctrl.SetAspect(authoring.Aspect1x1); err != nil {
 		t.Fatalf("SetAspect(1:1) failed: %v", err)
 	}
+	if err := ctrl.SetWallpaper("/System/Library/Desktop Pictures/Mac Purple.heic"); err != nil {
+		t.Fatalf("SetWallpaper failed: %v", err)
+	}
 	staleImg, staleRev, fresh := ctrl.CurrentFrameImageNonBlocking()
 	clickElapsed := time.Since(t0)
 

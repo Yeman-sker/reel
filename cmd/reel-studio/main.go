@@ -37,6 +37,7 @@ type studioApp struct {
 	segments       map[string]*segmentedControlState
 	transport      *transportState
 	timeline       *timelineState
+	wallpapers     *wallpaperGallery
 	lastDstRect    renderir.Rect
 	lastGuideRect  renderir.Rect
 	lastTimelineW  float32
@@ -65,6 +66,7 @@ func newStudioApp(projectPath string) (*studioApp, error) {
 		segments:      make(map[string]*segmentedControlState),
 		transport:     newTransportState(),
 		timeline:      newTimelineState(),
+		wallpapers:    newWallpaperGallery(),
 		animKick:      make(chan struct{}, 1),
 		iconAnims:     newKubaiAnimManager(),
 	}
@@ -328,11 +330,18 @@ func main() {
 
 		if *verifyShots != "" {
 			app.syncRender = true
+			app.wallpapers.preloadSync()
 			go runVerifyShots(app, *verifyShots)
 		} else if *verifyVideo != "" {
+			app.wallpapers.preloadSync()
 			go app.startPlaybackLoop(ctx)
 			go runVerifyVideo(app, *verifyVideo)
 		} else {
+			app.wallpapers.preloadAsync(func() {
+				if app.win != nil {
+					app.win.Update(func() {})
+				}
+			})
 			go app.startPlaybackLoop(ctx)
 		}
 	})

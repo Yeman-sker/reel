@@ -86,11 +86,31 @@ func runVerifyVideo(app *studioApp, outMP4 string) {
 	// Give ScreenCaptureKit ~650ms warm-up so Phase 1 starts cleanly in recorded frames.
 	time.Sleep(650 * time.Millisecond)
 
-	// ── Phase 1: Segmented Control Spring Slide + Async SWR Viewport (Kyoto <-> Dark, 16:9 -> 9:16 -> 1:1 -> 16:9) ──
+	// ── Phase 1: Segmented Control Spring Slide + macOS HD Wallpaper Switch + Async SWR Viewport ──
 	uiDo(func() { _ = app.ctrl.SetTheme(theme.StudioID) })
-	time.Sleep(480 * time.Millisecond)
+	time.Sleep(440 * time.Millisecond)
 	uiDo(func() { _ = app.ctrl.SetTheme(theme.KyotoID) })
-	time.Sleep(480 * time.Millisecond)
+	time.Sleep(440 * time.Millisecond)
+
+	// Switch 3 native macOS HD wallpapers (Mac Purple -> Sonoma -> Radial Sky Blue -> Mac Purple)
+	if opts := app.wallpapers.Options(); len(opts) >= 3 {
+		uiDo(func() {
+			app.verifyHoverID = "wp-2"
+			_ = app.ctrl.SetWallpaper(opts[2].Path) // Sonoma
+		})
+		time.Sleep(480 * time.Millisecond)
+		uiDo(func() {
+			app.verifyHoverID = "wp-1"
+			_ = app.ctrl.SetWallpaper(opts[1].Path) // Radial Sky Blue
+		})
+		time.Sleep(480 * time.Millisecond)
+		uiDo(func() {
+			app.verifyHoverID = "wp-0"
+			_ = app.ctrl.SetWallpaper(opts[0].Path) // Mac Purple
+		})
+		time.Sleep(460 * time.Millisecond)
+		uiDo(func() { app.verifyHoverID = "" })
+	}
 
 	uiDo(func() { _ = app.ctrl.SetAspect(authoring.Aspect9x16) })
 	time.Sleep(420 * time.Millisecond)
@@ -234,9 +254,9 @@ func runVerifyVideo(app *studioApp, outMP4 string) {
 		name string
 		crop string
 	}{
-		{name: "verify-zoom-inspector.mp4", crop: "crop=540:760:2020:100"},
+		{name: "verify-zoom-inspector.mp4", crop: "crop=540:900:2020:100"},
 		{name: "verify-zoom-topbar.mp4", crop: "crop=480:200:2080:0"},
-		{name: "verify-zoom-transport.mp4", crop: "crop=620:220:720:1180"},
+		{name: "verify-zoom-transport.mp4", crop: "crop=620:220:720:1150"},
 		{name: "verify-zoom-timeline.mp4", crop: "crop=960:300:1000:1300"},
 	}
 	for _, zc := range zoomCrops {

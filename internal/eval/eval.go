@@ -26,11 +26,17 @@ type stageCacheKey struct {
 	w, h      int
 }
 
+type wallpaperCacheKey struct {
+	path string
+	w, h int
+}
+
 type Evaluator struct {
-	opts       Options
-	mu         sync.Mutex
-	sources    map[string]mediadecode.FrameSource
-	stageCache map[stageCacheKey]*ui.Bitmap
+	opts           Options
+	mu             sync.Mutex
+	sources        map[string]mediadecode.FrameSource
+	stageCache     map[stageCacheKey]*ui.Bitmap
+	wallpaperCache map[wallpaperCacheKey]*ui.Bitmap
 }
 
 func NewEvaluator(opts Options) (*Evaluator, error) {
@@ -41,9 +47,10 @@ func NewEvaluator(opts Options) (*Evaluator, error) {
 		opts.DecodeMode = mediadecode.ModeRandomAccess
 	}
 	return &Evaluator{
-		opts:       opts,
-		sources:    make(map[string]mediadecode.FrameSource),
-		stageCache: make(map[stageCacheKey]*ui.Bitmap),
+		opts:           opts,
+		sources:        make(map[string]mediadecode.FrameSource),
+		stageCache:     make(map[stageCacheKey]*ui.Bitmap),
+		wallpaperCache: make(map[wallpaperCacheKey]*ui.Bitmap),
 	}, nil
 }
 
@@ -126,6 +133,32 @@ func (e *Evaluator) getStageBitmap(pack theme.Pack, accentHex string, w, h int) 
 	return bm
 }
 
+func (e *Evaluator) getWallpaperBitmap(path string, w, h int) *ui.Bitmap {
+	if path == "" || w <= 0 || h <= 0 {
+		return nil
+	}
+	key := wallpaperCacheKey{path: path, w: w, h: h}
+	e.mu.Lock()
+	if bm, ok := e.wallpaperCache[key]; ok {
+		e.mu.Unlock()
+		return bm
+	}
+	e.mu.Unlock()
+
+	rgba, err := DecodeWallpaperCover(path, w, h)
+	if err != nil || rgba == nil {
+		return nil
+	}
+	bm := ui.NewBitmap(rgba)
+	e.mu.Lock()
+	if e.wallpaperCache == nil {
+		e.wallpaperCache = make(map[wallpaperCacheKey]*ui.Bitmap)
+	}
+	e.wallpaperCache[key] = bm
+	e.mu.Unlock()
+	return bm
+}
+
 // EvalFrame deterministically renders the given frame index of Timeline into an *image.RGBA.
 func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame int) (*image.RGBA, error) {
 	if err := ctx.Err(); err != nil {
@@ -196,7 +229,13 @@ func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame 
 			}
 		}
 	}
-	stageBM := e.getStageBitmap(stagePack, activeAccent, tl.Width, tl.Height)
+	var stageBM *ui.Bitmap
+	if tl.Wallpaper != "" {
+		stageBM = e.getWallpaperBitmap(tl.Wallpaper, tl.Width, tl.Height)
+	}
+	if stageBM == nil {
+		stageBM = e.getStageBitmap(stagePack, activeAccent, tl.Width, tl.Height)
+	}
 
 	// Render full frame via mygo/ui
 	out := ui.Render(func(c *ui.Context) {
