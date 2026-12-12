@@ -82,8 +82,8 @@ func (a *studioApp) drawActiveTooltips(p *ui.Painter, bounds ui.Rect) {
 func drawSingleTooltip(p *ui.Painter, bounds ui.Rect, it tooltipItem) {
 	textSpan := ui.Span{
 		Text:   it.text,
-		Size:   11,
-		Weight: 500,
+		Size:   10.5,
+		Weight: 400,
 		Color:  colTooltipText,
 		Font:   fontUI,
 	}
@@ -95,7 +95,7 @@ func drawSingleTooltip(p *ui.Painter, bounds ui.Rect, it tooltipItem) {
 	if hasKey {
 		keySpan = ui.Span{
 			Text:     it.shortcut,
-			Size:     10,
+			Size:     9.5,
 			Weight:   500,
 			Color:    colKeycapText,
 			Font:     fontMono,

@@ -54,9 +54,15 @@ var (
 	colShadowContact  = ui.RGBA(34, 28, 52, 0.045)
 	colShadowViewport = ui.RGBA(34, 28, 52, 0.14)
 
-	colInkPrimary   = ui.RGB(30, 28, 40)
-	colInkSecondary = ui.RGB(94, 92, 112)
-	colInkMuted     = ui.RGB(142, 140, 158)
+	// Refined ink hierarchy for 4-tier typographic scale
+	colInkPrimary   = ui.Hex("#1E1C28") // T1 titles, brand, active segment, timecode main, selected clip
+	colInkLabel     = ui.Hex("#282638") // T2 slider Chinese labels
+	colInkValue     = ui.Hex("#5E5C70") // T3 slider SF Mono readouts, welcome keycaps
+	colInkClipIdle  = ui.Hex("#6E6C80") // T3 unselected timeline clip labels
+	colInkSecondary = ui.Hex("#78768C") // T2 project subtitle, welcome subtitle, inactive segments
+	colInkSection   = ui.Hex("#8E8CA0") // T4 inspector section labels (receded)
+	colInkRuler     = ui.Hex("#9896AA") // T4 timeline ruler ticks, welcome shortcut descriptions
+	colInkMuted     = ui.Hex("#A09EB2") // T3/T4 timecode fraction & subtle separators
 
 	// 5-Tier Iris / Lavender Accent System (strictly hierarchical, zero flat wash)
 	colIrisMist     = ui.Hex("#F3EFFA")            // Tier 1: Mist Lilac (light surfaces, hover fills)
@@ -138,9 +144,9 @@ func (a *studioApp) precisionSlider(
 
 	ui.Column(c.Key("ps-"+key)).FillWidth().Gap(5).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).Font(fontUI).FontSize(11.5).FontWeight(400).TextColor(colInkPrimary).SingleLine()
+			ui.Text(c, label).Font(fontUI).FontSize(11.5).FontWeight(400).TextColor(colInkLabel).SingleLine()
 			ui.Spacer(c)
-			ui.Text(c, valText).Font(fontMono).FontSize(11.5).FontWeight(500).FontFeatures("tnum").TextColor(colInkSecondary).SingleLine()
+			ui.Text(c, valText).Font(fontMono).FontSize(10.5).FontWeight(400).FontFeatures("tnum").TextColor(colInkValue).SingleLine()
 		})
 
 		trackEl := ui.Box(c.Key("ps-track-" + key)).Height(18).FillWidth().Cursor(ui.CursorPointer)

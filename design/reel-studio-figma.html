@@ -223,24 +223,24 @@
 <main>
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · 小巧精工 + 纯图标化 + 全局 Tooltip 对比</div>
-    <h2 class="sec-title">小巧精工前后对比（左：改前大尺寸版｜右：改后小巧纯图标版）</h2>
-    <p class="sec-desc">左：改前（宽检查器 316px + 高时间轴 144px + 文字按钮）｜右：改后（244px 检查器 + 98px 时间轴 + 26×26px 纯图标顶栏 + 30px 播控条 + 全局悬浮 Tooltip，将更多空间留给中心 16:9 光学视口）。</p>
+    <div class="sec-kicker">00 · Before vs After · 4 档统一字阶与字重精修对比</div>
+    <h2 class="sec-title">字号与字重精密重构对比（左：改前零散偏粗版｜右：改后 4 档统一字阶版）</h2>
+    <p class="sec-desc">左：改前（10.5/11/11.5/12/14 零散字号 + 小控件 600 粗体 + 刻度尺偏黑抢戏）｜右：改后（严格收敛 T1–T4 四档字阶、`600` 仅限 3 处标题锚点、`SF Mono` 比中文降 1pt 光学补偿、分组标与刻度尺浅墨退后）。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：主视口面积明显放大，顶栏 3 枚操作钮与检查器「重置」全纯图标化</div>
+          <div class="screen-note">重点看：分组小标退后至 10pt、分段与滑块数值取消 600 粗体、时间轴刻度尺 9.5pt 浅墨</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前大尺寸版</span>
+            <span class="cmp-badge before">BEFORE · 改前字号字重版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
               <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 小巧精工纯图标版</span>
+            <span class="cmp-badge after">AFTER · 4 档统一字阶版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
               <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
             </div>
@@ -251,17 +251,17 @@
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">欢迎画廊页对比</div>
-          <div class="screen-note">重点看：卡片收精致至 388px、主按钮收紧至 32px 高 / 9px 圆角</div>
+          <div class="screen-note">重点看：主标收紧至 20pt / 600 (-0.3 字距)、主钮 11.5pt / 500、底部快捷键 10pt</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前大尺寸版</span>
+            <span class="cmp-badge before">BEFORE · 改前字号字重版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/04-iris-welcome.png')">
               <img src="./shots/before/04-iris-welcome.png" alt="改前 欢迎页" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 小巧精工版</span>
+            <span class="cmp-badge after">AFTER · 4 档统一字阶版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
               <img src="./shots/04-iris-welcome.png" alt="改后 欢迎页" />
             </div>
@@ -405,16 +405,20 @@
     <div class="panel two-col">
       <div class="type-list">
         <div class="type-item">
-          <div style="font-family:var(--font-display);font-size:20px;font-weight:600;">Reel Studio · Share Drawer</div>
-          <div class="type-meta">SF Pro Display<br/>18–20pt SemiBold</div>
+          <div style="font-family:var(--font-display);font-size:20px;font-weight:600;letter-spacing:-0.3px;">T1 · Reel Studio / Share Drawer</div>
+          <div class="type-meta">SF Pro Display · 600<br/>20pt / 14pt（仅标题锚点）</div>
         </div>
         <div class="type-item">
-          <div style="font-family:var(--font-ui);font-size:14px;font-weight:500;">舞台主题 · 画幅比例 · 镜头变焦 · 聚光压暗</div>
-          <div class="type-meta">PingFang SC<br/>12–13pt Medium/Regular</div>
+          <div style="font-family:var(--font-ui);font-size:13px;font-weight:400;">T2 · 镜头变焦 · 聚光压暗 · 打开 project.reel.json…</div>
+          <div class="type-meta">PingFang SC · 400/500<br/>11.5pt 控件标签与主钮</div>
         </div>
         <div class="type-item">
-          <div style="font-family:var(--font-mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;">00:03.67 · 1.48× · 72% · +0ms</div>
-          <div class="type-meta">SF Mono (tnum)<br/>等宽数字不抖动</div>
+          <div style="font-family:var(--font-mono);font-size:13px;font-weight:400;font-variant-numeric:tabular-nums;">T3 · 00:03.67 · 1.48× · 72% · +0ms</div>
+          <div class="type-meta">SF Mono (tnum) · 降 1pt 补偿<br/>10.5pt–11pt · 400/500</div>
+        </div>
+        <div class="type-item">
+          <div style="font-family:var(--font-ui);font-size:11.5px;font-weight:400;letter-spacing:0.4px;color:#8E8CA0;">T4 · 舞台主题 · 画幅比例 · 0:00 — 0:06</div>
+          <div class="type-meta">静默辅助标尺 · 400<br/>9.5pt–10pt 浅墨退后</div>
         </div>
       </div>
       <div class="lex-group">

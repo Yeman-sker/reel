@@ -102,8 +102,8 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 					ui.Box(c).Size(6, 6).Radius(3).Background(statusDot)
 					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(11.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 					if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
-						ui.Text(c, "·").Font(fontUI).FontSize(11).TextColor(colInkMuted).SingleLine()
-						ui.Text(c, a.ctrl.Project.Title).Font(fontUI).FontSize(11.5).FontWeight(400).TextColor(colInkSecondary).SingleLine()
+						ui.Text(c, "·").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, a.ctrl.Project.Title).Font(fontUI).FontSize(11).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 					}
 				})
 			if brandPill.Clicked() {
@@ -118,11 +118,11 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 					progTxt = fmt.Sprintf("导出中 %.0f%%", a.ctrl.ExportProgress*100)
 				}
 				ui.Box(c).Padding(4, 9).Radius(radiusControl).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
-					ui.Text(c, progTxt).Font(fontMono).FontSize(10.5).FontWeight(500).FontFeatures("tnum").TextColor(colIrisDeep).SingleLine()
+					ui.Text(c, progTxt).Font(fontMono).FontSize(10.5).FontWeight(400).FontFeatures("tnum").TextColor(colIrisDeep).SingleLine()
 				})
 			} else if a.ctrl.ExportStatus != "" {
 				ui.Box(c).Padding(4, 9).Radius(radiusControl).Background(colGlassSurface).Border(1, colGlassRim).Children(func() {
-					ui.Text(c, a.ctrl.ExportStatus).Font(fontUI).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+					ui.Text(c, a.ctrl.ExportStatus).Font(fontUI).FontSize(10.5).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 				})
 			}
 
@@ -266,7 +266,7 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 					if a.ctrl.DragActive {
 						fcx, fcy := a.ctrl.DragPreviewRect.Center()
 						tag := fmt.Sprintf("%.2f× · %.2f, %.2f", activeCam.Zoom, fcx, fcy)
-						sp := ui.Span{Text: tag, Size: 10.5, Weight: 600, Color: colInkPrimary, Font: fontMono, Features: "tnum"}
+						sp := ui.Span{Text: tag, Size: 10.5, Weight: 500, Color: colInkPrimary, Font: fontMono, Features: "tnum"}
 						tw, th := p.MeasureText(220, sp)
 						tx := gr.X + (gr.W-tw-14)/2
 						ty := gr.Y + 10
@@ -338,10 +338,10 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 				a.ctrl.Step(1)
 			}
 
-			// Compact 11.5pt SF Mono split-tone timecode
+			// T3: Compact 11pt SF Mono split-tone timecode (500 primary + 400 muted frac)
 			ui.Row(c).Padding(0, 6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tcMain).Font(fontMono).FontSize(11.5).FontWeight(500).FontFeatures("tnum").TextColor(colInkPrimary).SingleLine()
-				ui.Text(c, tcFrac).Font(fontMono).FontSize(11.5).FontWeight(400).FontFeatures("tnum").TextColor(colInkMuted).SingleLine()
+				ui.Text(c, tcMain).Font(fontMono).FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(colInkPrimary).SingleLine()
+				ui.Text(c, tcFrac).Font(fontMono).FontSize(11).FontWeight(400).FontFeatures("tnum").TextColor(colInkMuted).SingleLine()
 			})
 
 			ui.Box(c).Size(1, 14).Background(colHairlineLight)
@@ -389,9 +389,9 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 			drawGlassIsland(p, r, radiusIsland)
 		}).
 		Children(func() {
-			// Header: 14pt node title + 24x24px pure-icon Reset button
+			// Header: T1 14pt / 600 (-0.2 tracking) node title + 24x24px pure-icon Reset button
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(14).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(14).FontWeight(600).LetterSpacing(-0.2).TextColor(colInkPrimary).SingleLine()
 				ui.Spacer(c)
 				if hasOv {
 					resetBtn := ui.Box(c.Key("btn-reset")).
@@ -420,9 +420,9 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				}
 			})
 
-			// 舞台主题 (Theme Pack): 11pt label + 26px outer / 20px inner segmented control
+			// 舞台主题 (Theme Pack): T4 10pt / 400 receded section label
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "舞台主题").Font(fontUI).FontSize(11).FontWeight(500).LetterSpacing(0.3).TextColor(colInkSecondary).SingleLine()
+				ui.Text(c, "舞台主题").Font(fontUI).FontSize(10).FontWeight(400).LetterSpacing(0.4).TextColor(colInkSection).SingleLine()
 				ui.Row(c).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center).Children(func() {
 					curTheme := a.ctrl.Project.Theme
 					if curTheme == "" {
@@ -437,9 +437,9 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				})
 			})
 
-			// 画幅比例 (Aspect Ratio)
+			// 画幅比例 (Aspect Ratio): T4 10pt / 400 receded section label
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "画幅比例").Font(fontUI).FontSize(11).FontWeight(500).LetterSpacing(0.3).TextColor(colInkSecondary).SingleLine()
+				ui.Text(c, "画幅比例").Font(fontUI).FontSize(10).FontWeight(400).LetterSpacing(0.4).TextColor(colInkSection).SingleLine()
 				ui.Row(c).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center).Children(func() {
 					curAspect := a.ctrl.Project.Output.Aspect
 					if curAspect == "" {
@@ -619,9 +619,9 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 			tickCol := ui.RGBA(28, 34, 48, 0.12)
 			if isMajor {
 				tickH = 11
-				tickCol = ui.RGBA(28, 34, 48, 0.22)
+				tickCol = ui.RGBA(28, 34, 48, 0.18)
 				lbl := fmt.Sprintf("%d:%02d", int(sec)/60, int(sec)%60)
-				p.RichText(tx+4, rulerY, 44, ui.Span{Text: lbl, Size: 10, Weight: 500, Color: colInkSecondary, Font: fontMono, Features: "tnum"})
+				p.RichText(tx+4, rulerY, 44, ui.Span{Text: lbl, Size: 9.5, Weight: 400, Color: colInkRuler, Font: fontMono, Features: "tnum"})
 			}
 			p.Line(tx, rulerY, tx, rulerY+tickH, 1, tickCol)
 		}
@@ -665,11 +665,17 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 					p.Image(tb, card, ui.Cover)
 					p.Fill(card, ui.RGBA(248, 247, 252, 0.64), radiusBrand)
 				}
-				p.RichText(card.X+9, card.Y+stripH-19, max(card.W-16, 20), ui.Span{
+				clipWeight := 400
+				clipCol := colInkClipIdle
+				if selected {
+					clipWeight = 500
+					clipCol = colInkPrimary
+				}
+				p.RichText(card.X+9, card.Y+stripH-18, max(card.W-16, 20), ui.Span{
 					Text:   friendlyNodeName(cl.ID),
-					Size:   11,
-					Weight: 600,
-					Color:  colInkPrimary,
+					Size:   10.5,
+					Weight: clipWeight,
+					Color:  clipCol,
 					Font:   fontDisplay,
 				})
 			})
@@ -770,16 +776,16 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 						p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIrisRoyal, 3)
 					})
 
-					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(22).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(colInkPrimary).SingleLine()
 					ui.Text(c, "面向产品发布 Demo 与 Showreel 的精密精修台").Font(fontUI).FontSize(12).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 
 					if a.openErr != "" {
 						ui.Box(c).FillWidth().Padding(7, 10).Radius(radiusSegItem).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
-							ui.Text(c, a.openErr).Font(fontUI).FontSize(11.5).TextColor(colIrisDeep)
+							ui.Text(c, a.openErr).Font(fontUI).FontSize(11).TextColor(colIrisDeep)
 						})
 					}
 
-					// Compact 32px Linear Precision Violet (#5B55B4) Open button (9px radius, 12pt)
+					// Compact 32px Linear Precision Violet (#5B55B4) Open button (T2 11.5pt / 500)
 					openBtn := ui.Row(c.Key("welcome-open")).
 						Height(32).
 						Padding(0, 20).
@@ -793,7 +799,7 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 							drawPrimaryIrisButton(p, r, radiusBrand, openHovered, openPressed)
 						}).
 						Children(func() {
-							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(12).FontWeight(500).TextColor(colGlassSolid).SingleLine()
+							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colGlassSolid).SingleLine()
 						})
 					if openBtn.Clicked() {
 						a.promptOpenProject()
@@ -801,20 +807,21 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 
 					ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
 
+					// T4: 10pt shortcut hints (500 keycap + 400 muted description)
 					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "Space").Font(fontMono).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
-							ui.Text(c, "播放").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+							ui.Text(c, "Space").Font(fontMono).FontSize(10).FontWeight(500).TextColor(colInkValue).SingleLine()
+							ui.Text(c, "播放").Font(fontUI).FontSize(10).FontWeight(400).TextColor(colInkRuler).SingleLine()
 						})
-						ui.Text(c, "·").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, "·").Font(fontUI).FontSize(10).TextColor(colInkMuted).SingleLine()
 						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "←/→").Font(fontMono).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
-							ui.Text(c, "逐帧").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+							ui.Text(c, "←/→").Font(fontMono).FontSize(10).FontWeight(500).TextColor(colInkValue).SingleLine()
+							ui.Text(c, "逐帧").Font(fontUI).FontSize(10).FontWeight(400).TextColor(colInkRuler).SingleLine()
 						})
-						ui.Text(c, "·").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, "·").Font(fontUI).FontSize(10).TextColor(colInkMuted).SingleLine()
 						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "M").Font(fontMono).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
-							ui.Text(c, "静音").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+							ui.Text(c, "M").Font(fontMono).FontSize(10).FontWeight(500).TextColor(colInkValue).SingleLine()
+							ui.Text(c, "静音").Font(fontUI).FontSize(10).FontWeight(400).TextColor(colInkRuler).SingleLine()
 						})
 					})
 				})
@@ -838,12 +845,12 @@ func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool, font 
 		}).
 		Children(func() {
 			col := colInkSecondary
-			w := 500
+			w := 400
 			if active {
 				col = colInkPrimary
-				w = 600
+				w = 500
 			}
-			t := ui.Text(c, label).Font(font).FontSize(11.5).FontWeight(w).TextColor(col).SingleLine()
+			t := ui.Text(c, label).Font(font).FontSize(10.5).FontWeight(w).TextColor(col).SingleLine()
 			if font == fontMono {
 				t.FontFeatures("tnum")
 			}
