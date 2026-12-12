@@ -3,12 +3,13 @@
 ## Multimodal 60fps Video Verification (Mandatory)
 
 - **Never rely solely on static screenshots** for UI animations, micro-interactions, sliders, springs, Kubai hover icons, timeline scrubbing, or video rendering changes — static frames hide click latency, spring overshoot, frame drops, and hover flicker.
-- **Always record a real 60fps `.mp4` verification video** (e.g. via `reel-studio --project <proj> --verify-video <out.mp4>` using background `ScreenCaptureKit`, without stealing user focus) and **watch the `.mp4` directly with `read_file`** to audit:
-  1. 0ms click-to-slide responsiveness and smooth 60fps spring settling;
-  2. Kubai icon hover physics and magnetic hover pill continuity (zero flicker);
-  3. Bipolar slider fill, track breathing, and magnetic detent snap;
-  4. Elastic playhead glide, live timecode badge alignment, and Cue pearl dragging.
-- If any frame drop, flicker, clipping, or awkward transition is spotted in the video, **fix it immediately and re-record + re-watch the video** until clean before shipping.
+- **Always record a real 60fps `.mp4` verification video** (via `reel-studio --project <proj> --verify-video <out.mp4>` using background `ScreenCaptureKit`, without stealing user focus), which automatically generates both the full-window 60fps video and **4 native 1:1 zoomed 60fps component micro-interaction videos** (`verify-zoom-inspector.mp4`, `verify-zoom-topbar.mp4`, `verify-zoom-transport.mp4`, `verify-zoom-timeline.mp4`).
+- **Watch the full `.mp4` AND all 4 zoomed 60fps component `.mp4` clips directly with `read_file`** (full-window 2560×1600 video downscales micro-interactions) to audit:
+  1. 0ms click-to-slide responsiveness and smooth 60fps spring settling (`verify-zoom-inspector.mp4`);
+  2. Kubai icon hover physics and tooltip centering (`verify-zoom-topbar.mp4`);
+  3. Magnetic hover pill continuity and alignment (`verify-zoom-transport.mp4`);
+  4. Elastic playhead glide, live timecode badge alignment, clip pill centering, and Cue pearl dragging (`verify-zoom-timeline.mp4`).
+- If any frame drop, flicker, clipping, baseline drift, or awkward transition is spotted in any video, **fix it immediately and re-record + re-watch** until clean before shipping.
 
 ## 1:1 Native Retina Crop Inspection Gate (Mandatory)
 

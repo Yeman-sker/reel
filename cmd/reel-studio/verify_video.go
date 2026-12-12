@@ -227,5 +227,39 @@ func runVerifyVideo(app *studioApp, outMP4 string) {
 	}
 	fmt.Printf("captured 60fps verify video %s (%d bytes)\n", outMP4, info.Size())
 
+	// Automatically crop 4 native 1:1 zoomed 60fps component micro-interaction videos
+	// so every spring, hover pill, bipolar slider, and Cue drag can be audited without downscaling.
+	outDir := filepath.Dir(outMP4)
+	zoomCrops := []struct {
+		name string
+		crop string
+	}{
+		{name: "verify-zoom-inspector.mp4", crop: "crop=540:760:2020:100"},
+		{name: "verify-zoom-topbar.mp4", crop: "crop=480:200:2080:0"},
+		{name: "verify-zoom-transport.mp4", crop: "crop=620:220:720:1180"},
+		{name: "verify-zoom-timeline.mp4", crop: "crop=960:300:1000:1300"},
+	}
+	for _, zc := range zoomCrops {
+		zOut := filepath.Join(outDir, zc.name)
+		zCmd := exec.Command("ffmpeg",
+			"-y",
+			"-i", outMP4,
+			"-vf", zc.crop,
+			"-c:v", "libx264",
+			"-preset", "fast",
+			"-crf", "18",
+			"-pix_fmt", "yuv420p",
+			"-r", "60",
+			"-movflags", "+faststart",
+			zOut,
+		)
+		if zErrOut, zErr := zCmd.CombinedOutput(); zErr != nil {
+			log.Fatalf("verify-video zoom crop %s failed: %v\n%s", zc.name, zErr, string(zErrOut))
+		}
+		if zInfo, zStatErr := os.Stat(zOut); zStatErr == nil {
+			fmt.Printf("captured 60fps zoomed clip %s (%d bytes)\n", zOut, zInfo.Size())
+		}
+	}
+
 	mygo.App.Quit()
 }
