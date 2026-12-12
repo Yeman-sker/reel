@@ -213,7 +213,7 @@
     <div class="brand"><span class="brand-dot"></span>Reel Studio · 实机界面与设计规范</div>
     <nav>
       <a href="#compare">改前 vs 改后对比</a>
-      <a href="#screens">最新实机（4 屏）</a>
+      <a href="#screens">最新实机（5 屏）</a>
       <a href="#tokens">5 阶鸢尾紫</a>
       <a href="#typography">字体与文案</a>
     </nav>
@@ -223,24 +223,24 @@
 <main>
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · Linear 精工紫主按钮定稿对比</div>
-    <h2 class="sec-title">主按钮定稿对比（左：改前莫兰迪灰紫 #554B6E｜右：定稿 Linear 精工紫 #5B55B4）</h2>
-    <p class="sec-desc">左：改前（莫兰迪哑光灰紫 `#554B6E`）｜右：定稿（Linear 精工紫 `#5B55B4` + 1px 同色深边 `#4A449E` + 顶部 1px 冷白内高光 + 极克制中性微影）。</p>
+    <div class="sec-kicker">00 · Before vs After · 小巧精工 + 纯图标化 + 全局 Tooltip 对比</div>
+    <h2 class="sec-title">小巧精工前后对比（左：改前大尺寸版｜右：改后小巧纯图标版）</h2>
+    <p class="sec-desc">左：改前（宽检查器 316px + 高时间轴 144px + 文字按钮）｜右：改后（244px 检查器 + 98px 时间轴 + 26×26px 纯图标顶栏 + 30px 播控条 + 全局悬浮 Tooltip，将更多空间留给中心 16:9 光学视口）。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：右上角「导出」主钮升级为 Linear 精工紫 #5B55B4 + 1px 精工深边与冷白顶高光</div>
+          <div class="screen-note">重点看：主视口面积明显放大，顶栏 3 枚操作钮与检查器「重置」全纯图标化</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前哑光灰紫 #554B6E</span>
+            <span class="cmp-badge before">BEFORE · 改前大尺寸版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
               <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 定稿 Linear 精工紫 #5B55B4</span>
+            <span class="cmp-badge after">AFTER · 小巧精工纯图标版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
               <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
             </div>
@@ -251,17 +251,17 @@
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">欢迎画廊页对比</div>
-          <div class="screen-note">重点看：「打开 project.reel.json…」主钮与取景框光圈同步定稿为 Linear 精工紫 #5B55B4</div>
+          <div class="screen-note">重点看：卡片收精致至 388px、主按钮收紧至 32px 高 / 9px 圆角</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前哑光灰紫 #554B6E</span>
+            <span class="cmp-badge before">BEFORE · 改前大尺寸版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/04-iris-welcome.png')">
               <img src="./shots/before/04-iris-welcome.png" alt="改前 欢迎页" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 定稿 Linear 精工紫 #5B55B4</span>
+            <span class="cmp-badge after">AFTER · 小巧精工版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
               <img src="./shots/04-iris-welcome.png" alt="改后 欢迎页" />
             </div>
@@ -311,10 +311,20 @@
       <div class="screen-card">
         <div class="screen-head">
           <div class="screen-name">04 · 无参启动欢迎画廊页<span class="screen-tag">2560 × 1600</span></div>
-          <div class="screen-note">深鸢尾紫取景框徽标 · Linear 精工紫主钮 · 中英混排基线对齐</div>
+          <div class="screen-note">小巧欢迎卡 388px · Linear 精工紫 32px 主钮 · 中英混排基线对齐</div>
         </div>
         <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
           <img src="./shots/04-iris-welcome.png" alt="Reel Studio 欢迎画廊页" />
+        </div>
+      </div>
+
+      <div class="screen-card">
+        <div class="screen-head">
+          <div class="screen-name">05 · 全局悬浮 Tooltip 实机态<span class="screen-tag">2560 × 1600</span></div>
+          <div class="screen-note">深紫墨磨砂胶囊 · 顶栏导出向下锚定防裁切 · 播控 Space 键帽 · 时间轴 Cue 珍珠提示</div>
+        </div>
+        <div class="screen-img-wrap" onclick="openLightbox('./shots/05-iris-tooltip.png')">
+          <img src="./shots/05-iris-tooltip.png" alt="Reel Studio 全局悬浮 Tooltip 实机态" />
         </div>
       </div>
     </div>

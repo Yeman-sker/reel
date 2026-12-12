@@ -18,6 +18,7 @@ import (
 func (a *studioApp) view(c *ui.Context) {
 	c.SetTheme(pearlTheme())
 	c.Root().Background(colPearlBg)
+	a.resetFrameTooltips()
 
 	if a.ctrl != nil {
 		if c.Root().Shortcut(0, ui.KeySpace) {
@@ -45,49 +46,64 @@ func (a *studioApp) view(c *ui.Context) {
 	}).Children(func() {
 		if a.ctrl == nil {
 			a.viewWelcome(c)
-			return
-		}
-		ui.Column(c).Fill().Padding(10, 22, 18, 22).Gap(14).Children(func() {
-			a.viewTopBar(c)
-			ui.Row(c).Grow(1).FillWidth().Gap(22).Children(func() {
-				a.viewViewportColumn(c)
-				a.viewInspectorIsland(c)
+		} else {
+			ui.Column(c).Fill().Padding(10, 12, 12, 12).Gap(10).Children(func() {
+				a.viewTopBar(c)
+				ui.Row(c).Grow(1).FillWidth().Gap(10).Children(func() {
+					a.viewViewportColumn(c)
+					a.viewInspectorIsland(c)
+				})
+				a.viewFilmstripTimeline(c)
 			})
-			a.viewFilmstripTimeline(c)
-		})
+		}
+
+		// Top-most global Tooltip overlay (PassThrough so it never intercepts pointer events)
+		ui.Box(c.Key("tooltip-overlay")).
+			Absolute().Left(0).Top(0).Fill().
+			PassThrough().
+			Draw(func(p *ui.Painter, r ui.Rect) {
+				a.drawActiveTooltips(p, r)
+			})
 	})
 }
 
 func (a *studioApp) viewTopBar(c *ui.Context) {
 	diagCount := len(a.ctrl.Diagnostics)
 	statusDot := colStatusGreen
+	diagTip := "全部检查正常 · 0 诊断"
 	if diagCount > 0 {
 		statusDot = colStatusAmber
+		diagTip = fmt.Sprintf("发现 %d 项编译诊断 · 点击查看", diagCount)
 	}
 
 	ui.Row(c).
-		Height(42).
+		Height(34).
 		FillWidth().
-		Padding(0, 0, 0, 68). // clear macOS traffic lights
+		Padding(0, 0, 0, 72). // clear macOS traffic lights
 		AlignItems(ui.Center).
-		Gap(10).
+		Gap(6).
 		Children(func() {
-			// Frosted pearl brand bar (R_Card = 12px) with subtle status dot
+			// Compact brand bar (26px height, 9px radius, 11.5pt)
 			brandPill := ui.Row(c.Key("brand-pill")).
-				Height(34).
-				Padding(0, 14).
+				Height(26).
+				Padding(0, 10).
 				AlignItems(ui.Center).
-				Gap(8).
-				Cursor(ui.CursorPointer).
+				Gap(6).
+				Cursor(ui.CursorPointer)
+			brandHovered := brandPill.Hovered()
+			brandPill.
 				Draw(func(p *ui.Painter, r ui.Rect) {
-					drawGlassIsland(p, r, radiusCard)
+					drawGlassIsland(p, r, radiusBrand)
+					if brandHovered || a.isForcedTooltip("brand-pill") {
+						a.registerTooltip("brand-pill", diagTip, "", r, tipBelow)
+					}
 				}).
 				Children(func() {
-					ui.Box(c).Size(7, 7).Radius(3.5).Background(statusDot)
-					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(13.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+					ui.Box(c).Size(6, 6).Radius(3).Background(statusDot)
+					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(11.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 					if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
-						ui.Text(c, "·").Font(fontUI).FontSize(12).TextColor(colInkMuted).SingleLine()
-						ui.Text(c, a.ctrl.Project.Title).Font(fontUI).FontSize(12.5).FontWeight(400).TextColor(colInkSecondary).SingleLine()
+						ui.Text(c, "·").Font(fontUI).FontSize(11).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, a.ctrl.Project.Title).Font(fontUI).FontSize(11.5).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 					}
 				})
 			if brandPill.Clicked() {
@@ -96,65 +112,59 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 
 			ui.Spacer(c)
 
-			if a.ctrl.ExportStatus != "" {
-				ui.Box(c).Padding(5, 12).Radius(radiusControl).Background(colGlassSurface).Border(1, colGlassRim).Children(func() {
-					ui.Text(c, a.ctrl.ExportStatus).Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+			if a.ctrl.Exporting {
+				progTxt := "导出中…"
+				if a.ctrl.ExportProgress > 0 {
+					progTxt = fmt.Sprintf("导出中 %.0f%%", a.ctrl.ExportProgress*100)
+				}
+				ui.Box(c).Padding(4, 9).Radius(radiusControl).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
+					ui.Text(c, progTxt).Font(fontMono).FontSize(10.5).FontWeight(500).FontFeatures("tnum").TextColor(colIrisDeep).SingleLine()
+				})
+			} else if a.ctrl.ExportStatus != "" {
+				ui.Box(c).Padding(4, 9).Radius(radiusControl).Background(colGlassSurface).Border(1, colGlassRim).Children(func() {
+					ui.Text(c, a.ctrl.ExportStatus).Font(fontUI).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
 				})
 			}
 
-			// Ghost frosted icon buttons: Export Still & Preview Sheet
+			// 3 pure-icon 26x26px action buttons (8px radius, 13.5px icon, 6px gap)
 			outBase := filepath.Dir(a.ctrl.ProjectPath)
-			stillBtn := a.glassIconBtn(c.Key("top-still"), 36, 34, func(p *ui.Painter, r ui.Rect, hovered bool) {
+			stillBtn := a.glassIconBtn(c.Key("top-still"), "top-still", "导出封面 · Still", "", 26, 26, func(p *ui.Painter, r ui.Rect, hovered bool) {
 				col := colInkPrimary
 				if hovered {
 					col = colIrisDeep
 				}
-				drawIconStill(p, r, col)
+				drawIconStill(p, insetRectToSize(r, 13.5), col)
 			})
 			if stillBtn.Clicked() {
 				dst := filepath.Join(outBase, fmt.Sprintf("still-f%d.png", a.ctrl.CurrentFrame))
 				_ = a.ctrl.ExportStill(context.Background(), dst)
 			}
 
-			sheetBtn := a.glassIconBtn(c.Key("top-sheet"), 36, 34, func(p *ui.Painter, r ui.Rect, hovered bool) {
+			sheetBtn := a.glassIconBtn(c.Key("top-sheet"), "top-sheet", "审片网格 · Preview Sheet", "", 26, 26, func(p *ui.Painter, r ui.Rect, hovered bool) {
 				col := colInkPrimary
 				if hovered {
 					col = colIrisDeep
 				}
-				drawIconGrid(p, r, col)
+				drawIconGrid(p, insetRectToSize(r, 13.5), col)
 			})
 			if sheetBtn.Clicked() {
 				dst := filepath.Join(outBase, "preview-sheet.png")
 				_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
 			}
 
-			// Primary Tier-5 Linear Precision Violet (#5B55B4) Export button
-			exportLabel := "导出"
-			if a.ctrl.Exporting {
-				if a.ctrl.ExportProgress > 0 {
-					exportLabel = fmt.Sprintf("导出中… %.0f%%", a.ctrl.ExportProgress*100)
-				} else {
-					exportLabel = "导出中…"
-				}
-			}
-			expBtn := ui.Row(c.Key("top-export")).
-				Height(34).
-				Padding(0, 16, 0, 13).
-				AlignItems(ui.Center).
-				Gap(7).
+			// Pure-icon 26x26px Linear Precision Violet (#5B55B4) Export button
+			expBtn := ui.Box(c.Key("top-export")).
+				Size(26, 26).
 				Cursor(ui.CursorPointer)
 			expHovered := expBtn.Hovered()
 			expPressed := expBtn.Pressed()
-			expBtn.
-				Draw(func(p *ui.Painter, r ui.Rect) {
-					drawPrimaryIrisButton(p, r, radiusCard, expHovered, expPressed)
-				}).
-				Children(func() {
-					ui.Box(c).Size(15, 15).Draw(func(p *ui.Painter, r ui.Rect) {
-						drawIconExport(p, r, colGlassSolid)
-					})
-					ui.Text(c, exportLabel).Font(fontUI).FontSize(13).FontWeight(500).TextColor(colGlassSolid).SingleLine()
-				})
+			expBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+				drawPrimaryIrisButton(p, r, radiusIconBtn, expHovered, expPressed)
+				drawIconExport(p, insetRectToSize(r, 13.5), colGlassSolid)
+				if expHovered || a.isForcedTooltip("top-export") {
+					a.registerTooltip("top-export", "导出视频 · MP4 1080p60", "", r, tipBelow)
+				}
+			})
 			if expBtn.Clicked() && !a.ctrl.Exporting {
 				dst := filepath.Join(outBase, a.ctrl.Project.ID+".mp4")
 				a.ctrl.ExportMP4Async(dst, func() {
@@ -172,8 +182,8 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 	guideRect, hasGuide := a.ctrl.ActiveFocusGuideStageRect()
 	_, activeCam, hasCam := a.ctrl.SelectedCameraKeyframe()
 
-	ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(14).Children(func() {
-		// Floating optical viewport (no heavy dark chrome box)
+	ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(10).Children(func() {
+		// Floating optical viewport (maximized area)
 		vp := ui.Box(c.Key("viewport-canvas")).Grow(1).FillWidth()
 		if hasGuide && hasCam {
 			if px, py, ok := vp.PointerPosition(); ok {
@@ -226,12 +236,12 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 			a.lastDstRect = renderir.Rect{X: float64(dst.X), Y: float64(dst.Y), W: float64(dst.W), H: float64(dst.H)}
 
 			const vpRadius = radiusViewport
-			p.Shadow(dst, vpRadius, 0, 20, 46, 0, colShadowViewport)
-			p.Shadow(dst, vpRadius, 0, 4, 12, 0, colShadowContact)
+			p.Shadow(dst, vpRadius, 0, 18, 42, 0, colShadowViewport)
+			p.Shadow(dst, vpRadius, 0, 3, 10, 0, colShadowContact)
 			p.Clip(dst, vpRadius, func() {
 				p.Image(bm, dst, ui.FillBox)
 
-				// Refined optical viewfinder L-brackets (zero permanent debug text banner!)
+				// Refined optical viewfinder L-brackets (4px soft corner bend)
 				if hasGuide && hasCam {
 					sx := dst.W / float32(tl.Width)
 					sy := dst.H / float32(tl.Height)
@@ -243,32 +253,27 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 					}
 					a.lastGuideRect = renderir.Rect{X: float64(gr.X), Y: float64(gr.Y), W: float64(gr.W), H: float64(gr.H)}
 
-					// Delicate Tier-2 soft lavender hairline + Tier-4 deep iris optical L-brackets (4px soft bend)
-					p.Stroke(gr, colIrisSoft, radiusSmall, 1.0)
-					bracketCol := colIrisDeep
+					p.Stroke(gr, colIrisSoft, radiusSegItem, 1.0)
 					if !a.ctrl.DragActive && a.hoverHandle == studio.HandleNone {
-						// Subtle layered depth: soft lavender halo + deep iris precision corners
-						drawCornerBracketsRounded(p, gr, 22, 4.0, radiusMicro, colIrisSoftGlow)
+						drawCornerBracketsRounded(p, gr, 20, 3.8, radiusMicro, colIrisSoftGlow)
 					}
-					drawCornerBracketsRounded(p, gr, 22, 2.2, radiusMicro, bracketCol)
+					drawCornerBracketsRounded(p, gr, 20, 2.0, radiusMicro, colIrisDeep)
 
-					// Subtle pearl corner grips only when hovered or dragging
 					if a.ctrl.DragActive || a.hoverHandle != studio.HandleNone {
 						drawPearlCornerGrips(p, gr, a.hoverHandle, a.ctrl.DragHandle)
 					}
 
-					// Tiny frosted micro-pill ONLY while actively dragging
 					if a.ctrl.DragActive {
 						fcx, fcy := a.ctrl.DragPreviewRect.Center()
 						tag := fmt.Sprintf("%.2f× · %.2f, %.2f", activeCam.Zoom, fcx, fcy)
-						sp := ui.Span{Text: tag, Size: 11, Weight: 600, Color: colInkPrimary, Font: fontMono, Features: "tnum"}
+						sp := ui.Span{Text: tag, Size: 10.5, Weight: 600, Color: colInkPrimary, Font: fontMono, Features: "tnum"}
 						tw, th := p.MeasureText(220, sp)
-						tx := gr.X + (gr.W-tw-16)/2
-						ty := gr.Y + 12
-						pill := ui.Rect{X: tx, Y: ty, W: tw + 16, H: th + 8}
+						tx := gr.X + (gr.W-tw-14)/2
+						ty := gr.Y + 10
+						pill := ui.Rect{X: tx, Y: ty, W: tw + 14, H: th + 6}
 						p.Fill(pill, colGlassCard, radiusControl)
 						p.Stroke(pill, colIrisMid, radiusControl, 1)
-						p.RichText(tx+8, ty+4, tw+4, sp)
+						p.RichText(tx+7, ty+3, tw+4, sp)
 					}
 				} else {
 					a.lastGuideRect = renderir.Rect{}
@@ -277,7 +282,7 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 			p.Stroke(dst, ui.RGBA(255, 255, 255, 0.72), vpRadius, 1)
 		})
 
-		// Centered floating frosted pearl transport pill
+		// Compact floating frosted pearl transport bar (30px height, 12px radius)
 		a.viewTransportPill(c)
 	})
 }
@@ -291,62 +296,76 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 	}
 
 	ui.Row(c.Key("transport-pill")).
-		Height(46).
-		Padding(0, 16).
+		Height(30).
+		Padding(0, 10).
 		AlignItems(ui.Center).
-		Gap(10).
+		Gap(4).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			drawGlassIsland(p, r, radiusTransport)
 		}).
 		Children(func() {
-			if a.transportIconBtn(c.Key("tr-prev"), false, func(p *ui.Painter, r ui.Rect) {
-				drawIconStepPrev(p, r, colInkPrimary)
+			if a.transportIconBtn(c.Key("tr-prev"), "tr-prev", "上一帧", "←", false, func(p *ui.Painter, r ui.Rect) {
+				drawIconStepPrev(p, insetRectToSize(r, 12.5), colInkPrimary)
 			}).Clicked() {
 				a.ctrl.Step(-1)
 			}
 
-			playBtn := ui.Box(c.Key("tr-play")).Size(34, 34).Cursor(ui.CursorPointer).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(r, colGlassRecessed, radiusControl)
-				if a.ctrl.Playing {
-					drawIconPause(p, r, colInkPrimary)
+			playBtn := ui.Box(c.Key("tr-play")).Size(24, 24).Cursor(ui.CursorPointer)
+			playHovered := playBtn.Hovered()
+			playBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+				if playHovered {
+					p.Fill(r, colIrisMist, radiusControl)
 				} else {
-					drawIconPlay(p, r, colInkPrimary)
+					p.Fill(r, colGlassRecessed, radiusControl)
+				}
+				ir := insetRectToSize(r, 12.5)
+				if a.ctrl.Playing {
+					drawIconPause(p, ir, colInkPrimary)
+				} else {
+					drawIconPlay(p, ir, colInkPrimary)
+				}
+				if playHovered || a.isForcedTooltip("tr-play") {
+					a.registerTooltip("tr-play", "播放 / 暂停", "Space", r, tipAbove)
 				}
 			})
 			if playBtn.Clicked() {
 				a.ctrl.TogglePlay()
 			}
 
-			if a.transportIconBtn(c.Key("tr-next"), false, func(p *ui.Painter, r ui.Rect) {
-				drawIconStepNext(p, r, colInkPrimary)
+			if a.transportIconBtn(c.Key("tr-next"), "tr-next", "下一帧", "→", false, func(p *ui.Painter, r ui.Rect) {
+				drawIconStepNext(p, insetRectToSize(r, 12.5), colInkPrimary)
 			}).Clicked() {
 				a.ctrl.Step(1)
 			}
 
-			// Crisp split-tone SF Mono timecode (00:03 in primary ink, .67 in muted pearl gray)
+			// Compact 11.5pt SF Mono split-tone timecode
 			ui.Row(c).Padding(0, 6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tcMain).Font(fontMono).FontSize(16.5).FontWeight(500).FontFeatures("tnum").TextColor(colInkPrimary).SingleLine()
-				ui.Text(c, tcFrac).Font(fontMono).FontSize(16.5).FontWeight(400).FontFeatures("tnum").TextColor(colInkMuted).SingleLine()
+				ui.Text(c, tcMain).Font(fontMono).FontSize(11.5).FontWeight(500).FontFeatures("tnum").TextColor(colInkPrimary).SingleLine()
+				ui.Text(c, tcFrac).Font(fontMono).FontSize(11.5).FontWeight(400).FontFeatures("tnum").TextColor(colInkMuted).SingleLine()
 			})
 
-			ui.Box(c).Size(1, 18).Background(colHairlineLight)
+			ui.Box(c).Size(1, 14).Background(colHairlineLight)
 
-			if a.transportIconBtn(c.Key("tr-mute"), a.ctrl.Muted, func(p *ui.Painter, r ui.Rect) {
+			muteTip := "静音"
+			if a.ctrl.Muted {
+				muteTip = "开启声音"
+			}
+			if a.transportIconBtn(c.Key("tr-mute"), "tr-mute", muteTip, "M", a.ctrl.Muted, func(p *ui.Painter, r ui.Rect) {
 				col := colInkPrimary
 				if a.ctrl.Muted {
 					col = colInkMuted
 				}
-				drawIconVolume(p, r, a.ctrl.Muted, col)
+				drawIconVolume(p, insetRectToSize(r, 12.5), a.ctrl.Muted, col)
 			}).Clicked() {
 				a.ctrl.ToggleMute()
 			}
 
-			if a.transportIconBtn(c.Key("tr-guide"), a.ctrl.ShowFocusOverlay, func(p *ui.Painter, r ui.Rect) {
+			if a.transportIconBtn(c.Key("tr-guide"), "tr-guide", "聚焦参考框", "", a.ctrl.ShowFocusOverlay, func(p *ui.Painter, r ui.Rect) {
 				col := colIrisDeep
 				if !a.ctrl.ShowFocusOverlay {
 					col = colInkMuted
 				}
-				drawIconViewfinder(p, r, a.ctrl.ShowFocusOverlay, col)
+				drawIconViewfinder(p, insetRectToSize(r, 12.5), a.ctrl.ShowFocusOverlay, col)
 			}).Clicked() {
 				a.ctrl.ShowFocusOverlay = !a.ctrl.ShowFocusOverlay
 			}
@@ -362,47 +381,49 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 	hasOv := hasNode && a.ctrl.HasOverride(node.ID)
 
 	ui.Column(c.Key("inspector-island")).
-		Width(316).
+		Width(244).
 		FillHeight().
-		Padding(22, 22).
-		Gap(18).
+		Padding(14, 14).
+		Gap(13).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			drawGlassIsland(p, r, radiusIsland)
 		}).
 		Children(func() {
-			// Header: Node title + subtle Reset or sliders emblem
+			// Header: 14pt node title + 24x24px pure-icon Reset button
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(18).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(14).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 				ui.Spacer(c)
 				if hasOv {
-					resetBtn := ui.Row(c.Key("btn-reset")).
-						Padding(4, 10).
-						Radius(radiusControl).
-						Background(colIrisMist).
-						Border(1, colIrisSoft).
-						AlignItems(ui.Center).
-						Gap(5).
-						Cursor(ui.CursorPointer).
-						Children(func() {
-							ui.Box(c).Size(12, 12).Draw(func(p *ui.Painter, r ui.Rect) {
-								drawIconReset(p, r, colIrisDeep)
-							})
-							ui.Text(c, "重置").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colIrisDeep).SingleLine()
-						})
+					resetBtn := ui.Box(c.Key("btn-reset")).
+						Size(24, 24).
+						Cursor(ui.CursorPointer)
+					resetHovered := resetBtn.Hovered()
+					resetBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+						bg := colIrisMist
+						if resetHovered {
+							bg = ui.Hex("#EBE3F8")
+						}
+						p.Fill(r, bg, radiusControl)
+						p.Stroke(r, colIrisSoft, radiusControl, 0.9)
+						drawIconReset(p, insetRectToSize(r, 12.5), colIrisDeep)
+						if resetHovered || a.isForcedTooltip("btn-reset") {
+							a.registerTooltip("btn-reset", "重置当前节点微调", "", r, tipBelow)
+						}
+					})
 					if resetBtn.Clicked() {
 						_ = a.ctrl.ResetOverride(node.ID)
 					}
 				} else {
-					ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) {
+					ui.Box(c).Size(18, 18).Draw(func(p *ui.Painter, r ui.Rect) {
 						drawIconSliders(p, r, colInkSecondary)
 					})
 				}
 			})
 
-			// 舞台主题 (Theme Pack)
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, "舞台主题").Font(fontUI).FontSize(12).FontWeight(500).LetterSpacing(0.4).TextColor(colInkSecondary).SingleLine()
-				ui.Row(c).FillWidth().Padding(3).Radius(radiusCard).Background(colGlassRecessed).Gap(3).Children(func() {
+			// 舞台主题 (Theme Pack): 11pt label + 26px outer / 20px inner segmented control
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Text(c, "舞台主题").Font(fontUI).FontSize(11).FontWeight(500).LetterSpacing(0.3).TextColor(colInkSecondary).SingleLine()
+				ui.Row(c).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center).Children(func() {
 					curTheme := a.ctrl.Project.Theme
 					if curTheme == "" {
 						curTheme = theme.DefaultID
@@ -417,9 +438,9 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 			})
 
 			// 画幅比例 (Aspect Ratio)
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, "画幅比例").Font(fontUI).FontSize(12).FontWeight(500).LetterSpacing(0.4).TextColor(colInkSecondary).SingleLine()
-				ui.Row(c).FillWidth().Padding(3).Radius(radiusCard).Background(colGlassRecessed).Gap(3).Children(func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Text(c, "画幅比例").Font(fontUI).FontSize(11).FontWeight(500).LetterSpacing(0.3).TextColor(colInkSecondary).SingleLine()
+				ui.Row(c).FillWidth().Height(26).Padding(3).Radius(radiusIconBtn).Background(colGlassRecessed).Gap(3).AlignItems(ui.Center).Children(func() {
 					curAspect := a.ctrl.Project.Output.Aspect
 					if curAspect == "" {
 						curAspect = authoring.Aspect16x9
@@ -434,7 +455,7 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 
 			ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
 
-			// Precision Sliders (镜头变焦 / 聚光压暗 / 时间微调, or 画面缩放 / 时间微调)
+			// Precision Sliders (3px track, 12px/14px thumb, 11.5pt SF Mono value)
 			if hasNode {
 				ov := a.ctrl.OverrideFor(node.ID)
 				if _, cam, isCam := a.ctrl.SelectedCameraKeyframe(); isCam {
@@ -487,14 +508,14 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				)
 			}
 
-			// Optional subtle diagnostics sheet if toggled from brand pill
+			// Optional subtle diagnostics sheet if toggled from brand bar
 			if a.ctrl.ShowDiagnostics {
-				ui.Column(c).FillWidth().Padding(10, 12).Radius(radiusSmall).Background(colGlassRecessed).Gap(4).Children(func() {
+				ui.Column(c).FillWidth().Padding(8, 10).Radius(radiusSegItem).Background(colGlassRecessed).Gap(3).Children(func() {
 					if len(a.ctrl.Diagnostics) == 0 {
-						ui.Text(c, "全部检查正常").Font(fontUI).FontSize(11.5).FontWeight(500).TextColor(colStatusGreen)
+						ui.Text(c, "全部检查正常").Font(fontUI).FontSize(11).FontWeight(500).TextColor(colStatusGreen)
 					} else {
 						for i, d := range a.ctrl.Diagnostics {
-							ui.Text(c.Key(fmt.Sprintf("diag-%d", i)), fmt.Sprintf("%s: %s", d.Code, d.Message)).Font(fontUI).FontSize(11.5).TextColor(colStatusAmber)
+							ui.Text(c.Key(fmt.Sprintf("diag-%d", i)), fmt.Sprintf("%s: %s", d.Code, d.Message)).Font(fontUI).FontSize(10.5).TextColor(colStatusAmber)
 						}
 					}
 				})
@@ -517,7 +538,6 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 		}
 	}
 
-	// Pre-warm thumbnail bitmaps for every clip card
 	thumbs := make(map[string]*ui.Bitmap, len(clips))
 	for _, cl := range clips {
 		thumbs[cl.ID] = a.clipThumbBitmap(cl.ID, cl.Anchor)
@@ -526,26 +546,30 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 	playFrac := float32(a.ctrl.CurrentFrame) / float32(max(tl.TotalFrames-1, 1))
 	totalSec := float64(tl.DurationMs) / 1000.0
 
-	dock := ui.Box(c.Key("filmstrip-dock")).Height(144).FillWidth()
+	// Compact 98px unified filmstrip dock (16px radius, 10px 12px padding)
+	dock := ui.Box(c.Key("filmstrip-dock")).Height(98).FillWidth()
 
-	// Direct click / drag scrubbing across the ruler & cue strip
+	a.hoverCueID = ""
 	if px, py, ok := dock.PointerPosition(); ok {
 		pressed := dock.Pressed()
-		padX := float32(20)
+		padX := float32(12)
 		innerW := max(a.lastTimelineW-padX*2, 1)
 
-		if pressed {
-			// Check if click landed on a Cue pearl dot (bottom band y >= 106)
-			if !a.scrubbingTrack && py >= 104 {
-				for _, cue := range cues {
-					cx := padX + (float32(cue.Anchor)/float32(max(tl.TotalFrames-1, 1)))*innerW
-					if math.Abs(float64(px-cx)) <= 16 {
-						a.ctrl.SelectNode(cue.ID)
-						break
-					}
+		// Detect hover over Cue pearl dots (bottom band y >= 72)
+		if py >= 70 {
+			for _, cue := range cues {
+				cx := padX + (float32(cue.Anchor)/float32(max(tl.TotalFrames-1, 1)))*innerW
+				if math.Abs(float64(px-cx)) <= 12 {
+					a.hoverCueID = cue.ID
+					break
 				}
-			} else if !a.scrubbingTrack && py >= 40 && py < 104 {
-				// Click on a filmstrip clip card selects it & jumps to its anchor
+			}
+		}
+
+		if pressed {
+			if !a.scrubbingTrack && py >= 70 && a.hoverCueID != "" {
+				a.ctrl.SelectNode(a.hoverCueID)
+			} else if !a.scrubbingTrack && py >= 26 && py < 72 {
 				targetF := int(math.Round(clampRange(float64(px-padX)/float64(innerW), 0, 1) * float64(tl.TotalFrames-1)))
 				for _, cl := range clips {
 					if targetF >= cl.StartFrame && targetF <= cl.EndFrame {
@@ -573,12 +597,12 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 		a.lastTimelineW = r.W
 		drawGlassIsland(p, r, radiusIsland)
 
-		padX := float32(20)
+		padX := float32(12)
 		innerW := max(r.W-padX*2, 1)
 		x0 := r.X + padX
 
-		// 1. Top precision time ruler (y = r.Y + 10 .. r.Y + 34)
-		rulerY := r.Y + 12
+		// 1. Compact 14px time ruler (y = r.Y + 8 .. r.Y + 22, 10pt SF Mono)
+		rulerY := r.Y + 8
 		stepSec := 2.0
 		if totalSec <= 4.0 {
 			stepSec = 1.0
@@ -591,21 +615,21 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 			}
 			tx := x0 + float32(sec/max(totalSec, 0.1))*innerW
 			isMajor := math.Abs(math.Mod(sec, stepSec)) < 0.01
-			tickH := float32(7)
+			tickH := float32(5)
 			tickCol := ui.RGBA(28, 34, 48, 0.12)
 			if isMajor {
-				tickH = 14
+				tickH = 11
 				tickCol = ui.RGBA(28, 34, 48, 0.22)
 				lbl := fmt.Sprintf("%d:%02d", int(sec)/60, int(sec)%60)
-				p.RichText(tx+5, rulerY+2, 48, ui.Span{Text: lbl, Size: 11, Weight: 500, Color: colInkSecondary, Font: fontMono, Features: "tnum"})
+				p.RichText(tx+4, rulerY, 44, ui.Span{Text: lbl, Size: 10, Weight: 500, Color: colInkSecondary, Font: fontMono, Features: "tnum"})
 			}
 			p.Line(tx, rulerY, tx, rulerY+tickH, 1, tickCol)
 		}
 
-		// 2. Horizontal rounded filmstrip clip cards (non-overlapping visual cuts with crisp 8px gap)
-		stripY := r.Y + 42
-		stripH := float32(56)
-		gap := float32(8)
+		// 2. Compact 44px filmstrip clip cards (9px radius, 11pt title, strict 9px thumbnail clip)
+		stripY := r.Y + 26
+		stripH := float32(44)
+		gap := float32(6)
 		for i, cl := range clips {
 			visStart := cl.StartFrame
 			visEnd := cl.EndFrame
@@ -618,130 +642,158 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 			sf := float32(visStart) / float32(max(tl.TotalFrames, 1))
 			ef := float32(visEnd) / float32(max(tl.TotalFrames, 1))
 			cx := x0 + sf*innerW
-			cw := max((ef-sf)*innerW-gap, 44)
+			cw := max((ef-sf)*innerW-gap, 40)
 			if i == len(clips)-1 {
-				cw = max(x0+innerW-cx, 44)
+				cw = max(x0+innerW-cx, 40)
 			}
 			card := ui.Rect{X: cx, Y: stripY, W: cw, H: stripH}
 
 			selected := cl.ID == a.ctrl.SelectedNodeID
 			if !selected && a.ctrl.SelectedNodeID != "" {
-				// Also highlight parent clip when its Camera Cue / Callout is selected
 				if sel, ok := a.ctrl.SelectedNode(); ok && sel.ParentID == cl.ID {
 					selected = true
 				}
 			}
 
-			// Card surface with subtle thumbnail preview + Tier-2 outer glow + Tier-3 active edge (concentric R_Card = 12px)
 			if selected {
-				glow := ui.Rect{X: card.X - 2.5, Y: card.Y - 2.5, W: card.W + 5, H: card.H + 5}
-				p.Fill(glow, colIrisSoftGlow, radiusCard+2.5)
+				glow := ui.Rect{X: card.X - 2, Y: card.Y - 2, W: card.W + 4, H: card.H + 4}
+				p.Fill(glow, colIrisSoftGlow, radiusBrand+2)
 			}
-			p.Clip(card, radiusCard, func() {
-				p.Fill(card, colGlassCard, radiusCard)
+			p.Clip(card, radiusBrand, func() {
+				p.Fill(card, colGlassCard, radiusBrand)
 				if tb := thumbs[cl.ID]; tb != nil {
 					p.Image(tb, card, ui.Cover)
-					// Luminous pearl veil so thumbnail stays airy & legible
-					p.Fill(card, ui.RGBA(248, 247, 252, 0.64), radiusCard)
+					p.Fill(card, ui.RGBA(248, 247, 252, 0.64), radiusBrand)
 				}
-				p.RichText(card.X+12, card.Y+stripH-23, max(card.W-20, 20), ui.Span{
+				p.RichText(card.X+9, card.Y+stripH-19, max(card.W-16, 20), ui.Span{
 					Text:   friendlyNodeName(cl.ID),
-					Size:   13,
+					Size:   11,
 					Weight: 600,
 					Color:  colInkPrimary,
 					Font:   fontDisplay,
 				})
 			})
 			if selected {
-				p.Stroke(card, colIrisMid, radiusCard, 1.8)
+				p.Stroke(card, colIrisMid, radiusBrand, 1.6)
 			} else {
-				p.Stroke(card, colHairlineLight, radiusCard, 1)
+				p.Stroke(card, colHairlineLight, radiusBrand, 1)
 			}
 		}
 
-		// 3. Bottom cue track with Tier-2 lavender halos & Tier-4 deep iris active pearl cores (R_Small = 8px)
-		cueTrack := ui.Rect{X: x0, Y: r.Y + 108, W: innerW, H: 18}
-		p.Fill(cueTrack, colGlassRecessed, radiusSmall)
+		// 3. Compact 16px Cue pearl track (6px radius, 7px dots / 9px active) + Tooltip
+		cueTrack := ui.Rect{X: x0, Y: r.Y + 74, W: innerW, H: 16}
+		p.Fill(cueTrack, colGlassRecessed, radiusSegItem)
 		cueCenterY := cueTrack.Y + cueTrack.H/2
 		for _, cue := range cues {
 			cf := float32(cue.Anchor) / float32(max(tl.TotalFrames-1, 1))
 			dx := x0 + cf*innerW
 			isSel := cue.ID == a.ctrl.SelectedNodeID
+			tipID := "cue-" + cue.ID
+			dotDia := float32(7.0)
 			if isSel {
-				p.Fill(ui.Rect{X: dx - 9, Y: cueCenterY - 9, W: 18, H: 18}, colIrisSoftGlow, 9)
-				p.Fill(ui.Rect{X: dx - 4.5, Y: cueCenterY - 4.5, W: 9, H: 9}, colIrisDeep, 4.5)
-				p.Stroke(ui.Rect{X: dx - 4.5, Y: cueCenterY - 4.5, W: 9, H: 9}, colGlassSolid, 4.5, 1.2)
+				dotDia = 9.0
+				p.Fill(ui.Rect{X: dx - 7.5, Y: cueCenterY - 7.5, W: 15, H: 15}, colIrisSoftGlow, 7.5)
+				p.Fill(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colIrisDeep, dotDia/2)
+				p.Stroke(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colGlassSolid, dotDia/2, 1.1)
 			} else {
-				p.Fill(ui.Rect{X: dx - 6, Y: cueCenterY - 6, W: 12, H: 12}, colIrisSoftGlow, 6)
-				p.Fill(ui.Rect{X: dx - 4, Y: cueCenterY - 4, W: 8, H: 8}, colGlassSolid, 4)
-				p.Stroke(ui.Rect{X: dx - 4, Y: cueCenterY - 4, W: 8, H: 8}, colIrisSoft, 4, 1.6)
+				p.Fill(ui.Rect{X: dx - 5.5, Y: cueCenterY - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
+				p.Fill(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colGlassSolid, dotDia/2)
+				p.Stroke(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colIrisSoft, dotDia/2, 1.4)
+			}
+
+			if a.hoverCueID == cue.ID || a.isForcedTooltip(tipID) {
+				tipText := a.cueTooltipText(cue)
+				anchor := ui.Rect{X: dx - 6, Y: cueCenterY - 6, W: 12, H: 12}
+				a.registerTooltip(tipID, tipText, "", anchor, tipAbove)
 			}
 		}
 
-		// 4. Continuous slender Tier-3 Morandi Iris Playhead Needle + Tier-4 Deep Iris cap (R_Micro = 4px)
+		// 4. Continuous slender Tier-3 Morandi Iris Playhead Needle + Tier-4 Deep Iris cap
 		phX := x0 + playFrac*innerW
-		capRect := ui.Rect{X: phX - 5.5, Y: r.Y + 2, W: 11, H: 15}
-		p.Shadow(capRect, radiusMicro, 0, 2, 7, 0, colIrisDeepGlow)
+		capRect := ui.Rect{X: phX - 4.5, Y: r.Y + 2, W: 9, H: 12}
+		p.Shadow(capRect, radiusMicro, 0, 1.5, 5, 0, colIrisDeepGlow)
 		p.Fill(capRect, colIrisDeep, radiusMicro)
-		p.Stroke(capRect, colIrisSoft, radiusMicro, 0.9)
-		p.Line(phX, capRect.Y+capRect.H, phX, r.Y+r.H-4, 2.0, colIrisMid)
+		p.Stroke(capRect, colIrisSoft, radiusMicro, 0.8)
+		p.Line(phX, capRect.Y+capRect.H, phX, r.Y+r.H-3, 1.8, colIrisMid)
 	})
 }
 
+func (a *studioApp) cueTooltipText(cue studio.NodeSummary) string {
+	name := friendlyNodeName(cue.ID)
+	tc := a.ctrl.FormatTimecode(cue.Anchor)
+	if a.ctrl.Timeline != nil {
+		for i := range a.ctrl.Timeline.Clips {
+			seg := a.ctrl.Timeline.Clips[i].Segment
+			if seg == nil {
+				continue
+			}
+			for _, cam := range seg.CameraTrack {
+				if cam.ID == cue.ID {
+					return fmt.Sprintf("%s · %.2f× · %s", name, cam.Zoom, tc)
+				}
+			}
+		}
+	}
+	return fmt.Sprintf("%s · %s", name, tc)
+}
+
 func (a *studioApp) viewWelcome(c *ui.Context) {
-	ui.Column(c).Fill().Padding(10, 22, 18, 22).Children(func() {
-		// Minimal frameless top bar
-		ui.Row(c).Height(42).FillWidth().Padding(0, 0, 0, 68).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Height(34).Padding(0, 14).AlignItems(ui.Center).Gap(8).Draw(func(p *ui.Painter, r ui.Rect) {
-				drawGlassIsland(p, r, radiusCard)
+	ui.Column(c).Fill().Padding(10, 12, 12, 12).Children(func() {
+		// Minimal compact top bar (34px)
+		ui.Row(c).Height(34).FillWidth().Padding(0, 0, 0, 72).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Height(26).Padding(0, 10).AlignItems(ui.Center).Gap(6).Draw(func(p *ui.Painter, r ui.Rect) {
+				drawGlassIsland(p, r, radiusBrand)
 			}).Children(func() {
-				ui.Box(c).Size(7, 7).Radius(3.5).Background(colIrisMid)
-				ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(13.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+				ui.Box(c).Size(6, 6).Radius(3).Background(colIrisMid)
+				ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(11.5).FontWeight(600).TextColor(colInkPrimary).SingleLine()
 			})
 		})
 
-		// Centered Luminous Pearl floating gallery card (R_Island = 20px)
+		// Compact centered Luminous Pearl gallery card (16px radius, refined spacing)
 		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Column(c).
-				Width(460).
-				Padding(40, 40).
+				Width(388).
+				Padding(28, 30).
 				AlignItems(ui.Center).
-				Gap(18).
+				Gap(14).
 				Draw(func(p *ui.Painter, r ui.Rect) {
 					drawGlassIsland(p, r, radiusIsland)
 				}).
 				Children(func() {
-					// Pearl & Deep Iris viewfinder emblem (R_Card = 12px)
-					ui.Box(c).Size(68, 52).Draw(func(p *ui.Painter, r ui.Rect) {
-						p.Fill(r, colGlassSolid, radiusCard)
-						p.Stroke(r, colIrisSoft, radiusCard, 1)
-						inner := ui.Rect{X: r.X + 14, Y: r.Y + 11, W: r.W - 28, H: r.H - 22}
-						drawCornerBracketsRounded(p, inner, 10, 2.2, 3, colIrisDeep)
-						p.Fill(ui.Rect{X: r.X + r.W/2 - 6.5, Y: r.Y + r.H/2 - 6.5, W: 13, H: 13}, colIrisSoftGlow, 6.5)
-						p.Fill(ui.Rect{X: r.X + r.W/2 - 3.5, Y: r.Y + r.H/2 - 3.5, W: 7, H: 7}, colIrisRoyal, 3.5)
+					// Compact Pearl & Deep Iris viewfinder emblem (9px radius)
+					ui.Box(c).Size(54, 42).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Fill(r, colGlassSolid, radiusBrand)
+						p.Stroke(r, colIrisSoft, radiusBrand, 1)
+						inner := ui.Rect{X: r.X + 11, Y: r.Y + 9, W: r.W - 22, H: r.H - 18}
+						drawCornerBracketsRounded(p, inner, 8, 2.0, 2.5, colIrisDeep)
+						p.Fill(ui.Rect{X: r.X + r.W/2 - 5.5, Y: r.Y + r.H/2 - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
+						p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIrisRoyal, 3)
 					})
 
-					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(28).FontWeight(600).TextColor(colInkPrimary).SingleLine()
-					ui.Text(c, "面向产品发布 Demo 与 Showreel 的精密精修台").Font(fontUI).FontSize(13).FontWeight(400).TextColor(colInkSecondary).SingleLine()
+					ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(22).FontWeight(600).TextColor(colInkPrimary).SingleLine()
+					ui.Text(c, "面向产品发布 Demo 与 Showreel 的精密精修台").Font(fontUI).FontSize(12).FontWeight(400).TextColor(colInkSecondary).SingleLine()
 
 					if a.openErr != "" {
-						ui.Box(c).FillWidth().Padding(8, 12).Radius(radiusSmall).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
-							ui.Text(c, a.openErr).Font(fontUI).FontSize(12).TextColor(colIrisDeep)
+						ui.Box(c).FillWidth().Padding(7, 10).Radius(radiusSegItem).Background(colIrisMist).Border(1, colIrisSoft).Children(func() {
+							ui.Text(c, a.openErr).Font(fontUI).FontSize(11.5).TextColor(colIrisDeep)
 						})
 					}
 
-					// Tier-5 Linear Precision Violet (#5B55B4) Open button (R_Card = 12px)
-					openBtn := ui.Box(c.Key("welcome-open")).
-						Padding(11, 26).
+					// Compact 32px Linear Precision Violet (#5B55B4) Open button (9px radius, 12pt)
+					openBtn := ui.Row(c.Key("welcome-open")).
+						Height(32).
+						Padding(0, 20).
+						AlignItems(ui.Center).
+						Justify(ui.Center).
 						Cursor(ui.CursorPointer)
 					openHovered := openBtn.Hovered()
 					openPressed := openBtn.Pressed()
 					openBtn.
 						Draw(func(p *ui.Painter, r ui.Rect) {
-							drawPrimaryIrisButton(p, r, radiusCard, openHovered, openPressed)
+							drawPrimaryIrisButton(p, r, radiusBrand, openHovered, openPressed)
 						}).
 						Children(func() {
-							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(13).FontWeight(500).TextColor(colGlassSolid).SingleLine()
+							ui.Text(c, "打开 project.reel.json…").Font(fontUI).FontSize(12).FontWeight(500).TextColor(colGlassSolid).SingleLine()
 						})
 					if openBtn.Clicked() {
 						a.promptOpenProject()
@@ -749,20 +801,20 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 
 					ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
 
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "Space").Font(fontMono).FontSize(11).FontWeight(500).TextColor(colInkSecondary).SingleLine()
-							ui.Text(c, "播放").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "Space").Font(fontMono).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+							ui.Text(c, "播放").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
 						})
-						ui.Text(c, "·").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
-						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "←/→").Font(fontMono).FontSize(11).FontWeight(500).TextColor(colInkSecondary).SingleLine()
-							ui.Text(c, "逐帧").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, "·").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "←/→").Font(fontMono).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+							ui.Text(c, "逐帧").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
 						})
-						ui.Text(c, "·").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
-						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "M").Font(fontMono).FontSize(11).FontWeight(500).TextColor(colInkSecondary).SingleLine()
-							ui.Text(c, "静音").Font(fontUI).FontSize(11.5).TextColor(colInkMuted).SingleLine()
+						ui.Text(c, "·").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
+						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "M").Font(fontMono).FontSize(10.5).FontWeight(500).TextColor(colInkSecondary).SingleLine()
+							ui.Text(c, "静音").Font(fontUI).FontSize(10.5).TextColor(colInkMuted).SingleLine()
 						})
 					})
 				})
@@ -773,15 +825,15 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool, font string) ui.Element {
 	return ui.Row(c).
 		Grow(1).
-		Height(30).
+		Height(20).
 		Justify(ui.Center).
 		AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			if active {
-				p.Shadow(r, radiusControl, 0, 2, 8, 0, colShadowAmbient)
-				p.Fill(r, colGlassSolid, radiusControl)
-				p.Stroke(r, colGlassRim, radiusControl, 1)
+				p.Shadow(r, radiusSegItem, 0, 1.5, 5, 0, colShadowAmbient)
+				p.Fill(r, colGlassSolid, radiusSegItem)
+				p.Stroke(r, colGlassRim, radiusSegItem, 0.8)
 			}
 		}).
 		Children(func() {
@@ -791,42 +843,60 @@ func (a *studioApp) pearlSegItem(c *ui.Context, label string, active bool, font 
 				col = colInkPrimary
 				w = 600
 			}
-			t := ui.Text(c, label).Font(font).FontSize(12).FontWeight(w).TextColor(col).SingleLine()
+			t := ui.Text(c, label).Font(font).FontSize(11.5).FontWeight(w).TextColor(col).SingleLine()
 			if font == fontMono {
 				t.FontFeatures("tnum")
 			}
 		})
 }
 
-func (a *studioApp) glassIconBtn(c *ui.Context, w, h float32, drawFn func(p *ui.Painter, r ui.Rect, hovered bool)) ui.Element {
+func (a *studioApp) glassIconBtn(c *ui.Context, tipID, tipText, tipKey string, w, h float32, drawFn func(p *ui.Painter, r ui.Rect, hovered bool)) ui.Element {
 	el := ui.Box(c).Size(w, h).Cursor(ui.CursorPointer)
 	hovered := el.Hovered()
 	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		rad := radiusIconBtn
 		if hovered {
-			p.Shadow(r, rad, 0, 4, 12, 0, colShadowContact)
+			p.Shadow(r, rad, 0, 3, 9, 0, colShadowContact)
 			p.Fill(r, colIrisMist, rad)
-			p.Stroke(r, colIrisSoft, rad, 1)
+			p.Stroke(r, colIrisSoft, rad, 0.9)
 		} else {
 			p.Fill(r, ui.RGBA(255, 255, 255, 0.58), rad)
-			p.Stroke(r, colGlassRim, rad, 1)
+			p.Stroke(r, colGlassRim, rad, 0.9)
 		}
 		drawFn(p, r, hovered)
+		if hovered || a.isForcedTooltip(tipID) {
+			a.registerTooltip(tipID, tipText, tipKey, r, tipBelow)
+		}
 	})
 }
 
-func (a *studioApp) transportIconBtn(c *ui.Context, active bool, drawFn func(p *ui.Painter, r ui.Rect)) ui.Element {
-	el := ui.Box(c).Size(30, 30).Cursor(ui.CursorPointer)
+func (a *studioApp) transportIconBtn(c *ui.Context, tipID, tipText, tipKey string, active bool, drawFn func(p *ui.Painter, r ui.Rect)) ui.Element {
+	el := ui.Box(c).Size(24, 24).Cursor(ui.CursorPointer)
 	hovered := el.Hovered()
 	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		if hovered || active {
-			p.Fill(r, colIrisMist, radiusIconBtn)
+			p.Fill(r, colIrisMist, radiusControl)
 			if active {
-				p.Stroke(r, colIrisSoft, radiusIconBtn, 0.8)
+				p.Stroke(r, colIrisSoft, radiusControl, 0.8)
 			}
 		}
 		drawFn(p, r)
+		if hovered || a.isForcedTooltip(tipID) {
+			a.registerTooltip(tipID, tipText, tipKey, r, tipAbove)
+		}
 	})
+}
+
+// insetRectToSize centers a square box of size px inside r so vector icons render at exact target size.
+func insetRectToSize(r ui.Rect, iconPx float32) ui.Rect {
+	// Existing drawIcon* helpers scale by ~0.68 * min(W,H), so box = iconPx / 0.68 gives crisp visual size.
+	box := iconPx / 0.68
+	return ui.Rect{
+		X: r.X + (r.W-box)*0.5,
+		Y: r.Y + (r.H-box)*0.5,
+		W: box,
+		H: box,
+	}
 }
 
 func drawPearlCornerGrips(p *ui.Painter, r ui.Rect, hovered, active studio.FocusHandle) {
@@ -841,14 +911,14 @@ func drawPearlCornerGrips(p *ui.Painter, r ui.Rect, hovered, active studio.Focus
 	}
 	for _, pt := range pts {
 		hl := pt.h == hovered || pt.h == active
-		rad := float32(4.5)
+		rad := float32(4.0)
 		if hl {
-			rad = 6.0
+			rad = 5.5
 		}
 		box := ui.Rect{X: pt.x - rad, Y: pt.y - rad, W: rad * 2, H: rad * 2}
 		p.Shadow(box, rad, 0, 2, 6, 0, colShadowAmbient)
 		p.Fill(box, colGlassSolid, rad)
-		p.Stroke(box, colIrisDeep, rad, 1.8)
+		p.Stroke(box, colIrisDeep, rad, 1.6)
 	}
 }
 

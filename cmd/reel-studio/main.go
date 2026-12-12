@@ -35,9 +35,13 @@ type studioApp struct {
 	lastGuideRect  renderir.Rect
 	lastTimelineW  float32
 	hoverHandle    studio.FocusHandle
+	hoverCueID     string
 	wasPressed     bool
 	scrubbingTrack bool
 	openErr        string
+
+	frameTooltips  []tooltipItem
+	forcedTooltips []string
 }
 
 func newStudioApp(projectPath string) (*studioApp, error) {
@@ -257,15 +261,17 @@ func runVerifyShots(app *studioApp, outDir string) {
 	}
 
 	if app.ctrl != nil {
-		// 1. Default loaded Halcyon project (Luminous Pearl × 5-Tier Iris backdrop + filmstrip + iris playhead)
+		// 1. Default loaded Halcyon project (compact precision layout)
 		captureState("01-iris-default", func() {
+			app.forcedTooltips = nil
 			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("seg-today")
 		})
 
-		// 2. Selected cam-share-drawer with 5-tier Iris sliders & Deep Iris optical L-bracket focus guide
+		// 2. Selected cam-share-drawer with compact icon Reset button & Deep Iris optical L-brackets
 		captureState("02-iris-focus", func() {
+			app.forcedTooltips = nil
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			_ = app.ctrl.UpdateOverride("cam-share-drawer", func(ov *authoring.NodeOverride) {
@@ -275,15 +281,25 @@ func runVerifyShots(app *studioApp, outDir string) {
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 
-		// 3. One-click Studio Dark video theme framed inside the Luminous Pearl × Iris shell
+		// 3. One-click Studio Dark video theme framed inside the compact Luminous Pearl × Iris shell
 		captureState("03-iris-dark-video", func() {
+			app.forcedTooltips = nil
 			_ = app.ctrl.SetTheme(theme.StudioID)
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
+
+		// 5. Real hover Tooltip showcase (Export icon below + Play Space keycap above + Cue pearl dot above)
+		captureState("05-iris-tooltip", func() {
+			_ = app.ctrl.SetTheme(theme.KyotoID)
+			app.ctrl.ShowFocusOverlay = true
+			app.ctrl.SelectNode("cam-share-drawer")
+			app.forcedTooltips = []string{"top-export", "tr-play", "cue-cam-share-drawer"}
+		})
 	}
 
-	// 4. Luminous Pearl × Iris welcome gallery screen (no project loaded)
+	// 4. Compact Luminous Pearl × Iris welcome gallery screen (no project loaded)
 	captureState("04-iris-welcome", func() {
+		app.forcedTooltips = nil
 		app.mu.Lock()
 		old := app.ctrl
 		app.ctrl = nil
