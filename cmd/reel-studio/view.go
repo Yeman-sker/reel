@@ -346,30 +346,39 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				}
 			})
 
-			// Recessed Segmented Controls (labels live implicitly in hover Tooltip)
+			// Spring-Physics Sliding Segmented Controls (labels live implicitly in hover Tooltip)
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				a.recessedSegmentWell(c.Key("seg-theme"), "seg-theme", "舞台主题", func() {
-					curTheme := a.ctrl.Project.Theme
-					if curTheme == "" {
-						curTheme = theme.DefaultID
-					}
-					if a.recessedSegmentItem(c.Key("th-kyoto"), "Kyoto Paper", curTheme == theme.KyotoID, fontDisplay).Clicked() {
-						_ = a.ctrl.SetTheme(theme.KyotoID)
-					}
-					if a.recessedSegmentItem(c.Key("th-dark"), "Studio Dark", curTheme == theme.StudioID, fontDisplay).Clicked() {
-						_ = a.ctrl.SetTheme(theme.StudioID)
+				curTheme := a.ctrl.Project.Theme
+				if curTheme == "" {
+					curTheme = theme.DefaultID
+				}
+				themeIDs := []string{theme.KyotoID, theme.StudioID}
+				themeIdx := 0
+				if curTheme == theme.StudioID {
+					themeIdx = 1
+				}
+				a.springSegmentedControl(c, "seg-theme", "舞台主题", []string{"Kyoto Paper", "Studio Dark"}, themeIdx, fontDisplay, func(idx int) {
+					if idx >= 0 && idx < len(themeIDs) {
+						_ = a.ctrl.SetTheme(themeIDs[idx])
 					}
 				})
 
-				a.recessedSegmentWell(c.Key("seg-aspect"), "seg-aspect", "画幅比例", func() {
-					curAspect := a.ctrl.Project.Output.Aspect
-					if curAspect == "" {
-						curAspect = authoring.Aspect16x9
+				curAspect := a.ctrl.Project.Output.Aspect
+				if curAspect == "" {
+					curAspect = authoring.Aspect16x9
+				}
+				aspects := []authoring.AspectRatio{authoring.Aspect16x9, authoring.Aspect9x16, authoring.Aspect1x1}
+				aspectLabels := []string{string(authoring.Aspect16x9), string(authoring.Aspect9x16), string(authoring.Aspect1x1)}
+				aspectIdx := 0
+				for i, asp := range aspects {
+					if curAspect == asp {
+						aspectIdx = i
+						break
 					}
-					for _, asp := range []authoring.AspectRatio{authoring.Aspect16x9, authoring.Aspect9x16, authoring.Aspect1x1} {
-						if a.recessedSegmentItem(c.Key("asp-"+string(asp)), string(asp), curAspect == asp, fontMono).Clicked() {
-							_ = a.ctrl.SetAspect(asp)
-						}
+				}
+				a.springSegmentedControl(c, "seg-aspect", "画幅比例", aspectLabels, aspectIdx, fontMono, func(idx int) {
+					if idx >= 0 && idx < len(aspects) {
+						_ = a.ctrl.SetAspect(aspects[idx])
 					}
 				})
 			})

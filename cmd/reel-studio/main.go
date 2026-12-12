@@ -31,6 +31,7 @@ type studioApp struct {
 	thumbRev       uint64
 	clipThumbs     map[string]*ui.Bitmap
 	sliders        map[string]*sliderDragState
+	segments       map[string]*segmentedControlState
 	lastDstRect    renderir.Rect
 	lastGuideRect  renderir.Rect
 	lastTimelineW  float32
@@ -52,6 +53,7 @@ func newStudioApp(projectPath string) (*studioApp, error) {
 		cachedFrm:  -1,
 		clipThumbs: make(map[string]*ui.Bitmap),
 		sliders:    make(map[string]*sliderDragState),
+		segments:   make(map[string]*segmentedControlState),
 		iconAnims:  newKubaiAnimManager(),
 	}
 	if projectPath != "" {
@@ -175,7 +177,7 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 				continue
 			}
 			playing := a.ctrl != nil && a.ctrl.AdvancePlaybackFrame()
-			animating := a.iconAnims != nil && a.iconAnims.HasActive()
+			animating := (a.iconAnims != nil && a.iconAnims.HasActive()) || a.hasActiveSegments()
 			if playing || animating {
 				a.win.Update(func() {})
 			}
@@ -253,6 +255,9 @@ func runVerifyShots(app *studioApp, outDir string) {
 			if mutate != nil {
 				mutate()
 			}
+			app.mu.Lock()
+			clear(app.segments)
+			app.mu.Unlock()
 			close(done)
 		})
 		<-done

@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -147,61 +149,325 @@ func (a *studioApp) softUtilityIconBtn(
 	})
 }
 
-// 4. Recessed Segmented Control (Outer well with 1px top inset shadow + floating white active card)
-func (a *studioApp) recessedSegmentWell(
+// 4. Spring-Physics Sliding Segmented Control
+// Second-order damped harmonic oscillator (stiffness=420, damping=32.5, mass=1.0, ζ≈0.793):
+// crisp ~120ms travel, restrained ~1.7% overshoot, clean rest convergence, interruptible momentum.
+const (
+	segSpringStiffness  = 420.0
+	segSpringDamping    = 32.5
+	segSpringMass       = 1.0
+	segSpringMaxDT      = 1.0 / 30.0
+	segSpringMaxSubstep = 1.0 / 240.0
+	segSpringPosEpsilon = 0.0008
+	segSpringVelEpsilon = 0.008
+)
+
+type springState struct {
+	pos      float64
+	vel      float64
+	target   float64
+	lastTick time.Time
+	active   bool
+}
+
+func (s *springState) Snap(pos float64) {
+	s.pos = pos
+	s.target = pos
+	s.vel = 0
+	s.active = false
+}
+
+func (s *springState) SetTarget(target float64, now time.Time) {
+	s.target = target
+	if math.Abs(s.pos-s.target) < segSpringPosEpsilon && math.Abs(s.vel) < segSpringVelEpsilon {
+		s.pos = s.target
+		s.vel = 0
+		s.active = false
+		return
+	}
+	if !s.active {
+		s.lastTick = now
+	}
+	s.active = true
+}
+
+func (s *springState) Step(dt float64) {
+	if !s.active || dt <= 0 || math.IsNaN(dt) || math.IsInf(dt, 0) {
+		return
+	}
+	if dt > segSpringMaxDT {
+		dt = segSpringMaxDT
+	}
+	rem := dt
+	for rem > 1e-9 {
+		h := rem
+		if h > segSpringMaxSubstep {
+			h = segSpringMaxSubstep
+		}
+		// Semi-implicit Euler substepping for unconditional stability & crisp responsiveness.
+		acc := (segSpringStiffness*(s.target-s.pos) - segSpringDamping*s.vel) / segSpringMass
+		s.vel += acc * h
+		s.pos += s.vel * h
+		rem -= h
+	}
+	if math.Abs(s.pos-s.target) < segSpringPosEpsilon && math.Abs(s.vel) < segSpringVelEpsilon {
+		s.pos = s.target
+		s.vel = 0
+		s.active = false
+	}
+}
+
+func (s *springState) Advance(now time.Time) {
+	if !s.active {
+		return
+	}
+	if s.lastTick.IsZero() {
+		s.lastTick = now
+		return
+	}
+	dt := now.Sub(s.lastTick).Seconds()
+	s.lastTick = now
+	if dt > 0 {
+		s.Step(dt)
+	}
+}
+
+type segmentedControlState struct {
+	spring      springState
+	initialized bool
+	lastW       float32
+	dragging    bool
+	dragMoved   bool
+	dragStartX  float32
+	dragOffset  float64
+	wasPressed  bool
+	pressed     bool
+}
+
+func (a *studioApp) segmentState(key string, initialIdx int) *segmentedControlState {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.segments == nil {
+		a.segments = make(map[string]*segmentedControlState)
+	}
+	st, ok := a.segments[key]
+	if !ok {
+		st = &segmentedControlState{}
+		st.spring.Snap(float64(initialIdx))
+		st.initialized = true
+		a.segments[key] = st
+	}
+	return st
+}
+
+func (a *studioApp) hasActiveSegments() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, st := range a.segments {
+		if st.spring.active || st.dragging {
+			return true
+		}
+	}
+	return false
+}
+
+func clampSegIdx(idx, n int) int {
+	if idx < 0 {
+		return 0
+	}
+	if idx >= n {
+		return n - 1
+	}
+	return idx
+}
+
+// springSegmentedControl renders a recessed well with a single continuous sliding liquid-glass
+// white thumb driven by second-order spring physics, velocity-coupled micro-stretch, continuous
+// text-color interpolation, click-to-slide, and direct drag-to-slide.
+func (a *studioApp) springSegmentedControl(
 	c *ui.Context,
-	tipID, tipText string,
-	children func(),
+	id, tipText string,
+	labels []string,
+	selectedIdx int,
+	font string,
+	onSelect func(idx int),
 ) {
-	well := ui.Row(c).
+	n := len(labels)
+	if n == 0 {
+		return
+	}
+	selectedIdx = clampSegIdx(selectedIdx, n)
+	st := a.segmentState(id, selectedIdx)
+	now := time.Now()
+
+	// Sync external selection changes (e.g. verify-shots or project reload) into spring target.
+	if !st.dragging && math.Abs(st.spring.target-float64(selectedIdx)) > 1e-6 {
+		st.spring.SetTarget(float64(selectedIdx), now)
+	}
+	if !st.dragging {
+		st.spring.Advance(now)
+	}
+
+	const pad = float32(3)
+	const gap = float32(3)
+
+	well := ui.Row(c.Key(id)).
 		FillWidth().
 		Height(26).
-		Padding(3).
-		Gap(3).
-		AlignItems(ui.Center)
+		Padding(pad).
+		Gap(gap).
+		AlignItems(ui.Center).
+		Cursor(ui.CursorPointer)
 	hovered := well.Hovered()
+	pressed := well.Pressed()
+	st.pressed = pressed
+
+	var hoverIdx = -1
+	if px, _, ok := well.PointerPosition(); ok {
+		w := max(st.lastW, 1)
+		innerW := max(w-pad*2, 1)
+		slotW := (innerW - gap*float32(n-1)) / float32(n)
+		stride := max(slotW+gap, 1)
+		ptrSlot := float64(px-pad-slotW*0.5) / float64(stride)
+		hoverIdx = clampSegIdx(int(math.Floor(float64(px-pad)/float64(stride))), n)
+
+		if pressed && !st.wasPressed {
+			if math.Abs(ptrSlot-st.spring.pos) <= 0.55 {
+				// Grabbed the sliding thumb directly.
+				st.dragging = true
+				st.dragMoved = false
+				st.dragStartX = px
+				st.dragOffset = ptrSlot - st.spring.pos
+				st.spring.active = false
+			} else {
+				// Clicked another option: launch spring immediately (interruptible!) and allow drag.
+				targetIdx := hoverIdx
+				st.spring.SetTarget(float64(targetIdx), now)
+				if targetIdx != selectedIdx && onSelect != nil {
+					onSelect(targetIdx)
+				}
+				st.dragging = true
+				st.dragMoved = false
+				st.dragStartX = px
+				st.dragOffset = 0
+			}
+		} else if pressed && st.dragging {
+			if math.Abs(float64(px-st.dragStartX)) > 3.0 {
+				st.dragMoved = true
+			}
+			if st.dragMoved {
+				desired := clampRange(ptrSlot-st.dragOffset, 0, float64(n-1))
+				st.spring.vel = (desired - st.spring.pos) * 18.0
+				st.spring.pos = desired
+				st.spring.target = desired
+				st.spring.lastTick = now
+				st.spring.active = false
+			}
+		} else if !pressed && st.dragging {
+			wasMoved := st.dragMoved
+			st.dragging = false
+			st.dragMoved = false
+			if wasMoved {
+				snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
+				st.spring.SetTarget(float64(snapped), now)
+				if snapped != selectedIdx && onSelect != nil {
+					onSelect(snapped)
+				}
+			} else {
+				st.spring.SetTarget(float64(selectedIdx), now)
+			}
+		}
+	} else if !pressed && st.dragging {
+		wasMoved := st.dragMoved
+		st.dragging = false
+		st.dragMoved = false
+		if wasMoved {
+			snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
+			st.spring.SetTarget(float64(snapped), now)
+			if snapped != selectedIdx && onSelect != nil {
+				onSelect(snapped)
+			}
+		} else {
+			st.spring.SetTarget(float64(selectedIdx), now)
+		}
+	}
+	st.wasPressed = pressed
+
+	curPos := st.spring.pos
+	curVel := st.spring.vel
+
 	well.Draw(func(p *ui.Painter, r ui.Rect) {
+		st.lastW = r.W
+
+		// Recessed physical outer well + 1px subtle top inset shadow.
 		p.Fill(r, colSegWellBg, radiusIconBtn)
-		// 1px subtle top inset shadow for recessed physical groove feel
 		p.Clip(r, radiusIconBtn, func() {
 			p.Line(r.X+1, r.Y+0.75, r.X+r.W-1, r.Y+0.75, 1.0, colSegWellInsetTop)
 		})
-		if hovered || a.isForcedTooltip(tipID) {
-			a.registerTooltip(tipID, tipText, "", r, tipBelow)
-		}
-	}).Children(children)
-}
 
-func (a *studioApp) recessedSegmentItem(c *ui.Context, label string, active bool, font string) ui.Element {
-	el := ui.Row(c).
-		Grow(1).
-		Height(20).
-		Justify(ui.Center).
-		AlignItems(ui.Center).
-		Cursor(ui.CursorPointer)
-	hovered := el.Hovered()
-	return el.
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			if active {
-				p.Shadow(r, radiusSegItem, 0, 1.5, 5, 0, colSegActiveShadow)
-				p.Fill(r, colGlassSolid, radiusSegItem)
-				p.Stroke(r, colSegActiveBorder, radiusSegItem, 1.0)
+		// Single continuous sliding liquid-glass white thumb with velocity-coupled micro-stretch.
+		innerW := max(r.W-pad*2, 1)
+		slotW := (innerW - gap*float32(n-1)) / float32(n)
+		stride := slotW + gap
+		clampedPos := clampRange(curPos, -0.06, float64(n-1)+0.06)
+
+		speed := math.Abs(curVel)
+		stretch := math.Min(0.025, speed*0.0032) // strictly <= 2.5% horizontal stretch
+		thumbW := slotW * float32(1.0+stretch)
+		thumbH := float32(20.0) * float32(1.0-stretch*0.35)
+		if pressed || st.dragging {
+			thumbW -= 0.4
+			thumbH -= 0.6
+		}
+		centerX := r.X + pad + float32(clampedPos)*stride + slotW*0.5
+		centerY := r.Y + r.H*0.5
+		thumbRect := ui.Rect{
+			X: centerX - thumbW*0.5,
+			Y: centerY - thumbH*0.5,
+			W: thumbW,
+			H: thumbH,
+		}
+		// Keep thumb cleanly inside the well's inner bounds even during slight overshoot.
+		minX := r.X + pad - 0.5
+		maxX := r.X + r.W - pad + 0.5 - thumbW
+		if thumbRect.X < minX {
+			thumbRect.X = minX
+		}
+		if thumbRect.X > maxX {
+			thumbRect.X = maxX
+		}
+
+		p.Shadow(thumbRect, radiusSegItem, 0, 1.5, 5, 0, colSegActiveShadow)
+		p.Fill(thumbRect, colGlassSolid, radiusSegItem)
+		p.Stroke(thumbRect, colSegActiveBorder, radiusSegItem, 1.0)
+
+		if hovered || a.isForcedTooltip(id) {
+			a.registerTooltip(id, tipText, "", r, tipBelow)
+		}
+	}).Children(func() {
+		for i, label := range labels {
+			coverage := kubaiClamp(1.0-math.Abs(curPos-float64(i)), 0, 1)
+			col := colInkSecondary.Mix(colInkPrimary, float32(coverage))
+			if hovered && hoverIdx == i && coverage < 0.5 {
+				col = col.Mix(colInkPrimary, 0.55)
 			}
-		}).
-		Children(func() {
-			col := colInkSecondary
 			w := 400
-			if active {
-				col = colInkPrimary
+			if coverage >= 0.5 {
 				w = 500
-			} else if hovered {
-				col = colInkPrimary
 			}
-			t := ui.Text(c, label).Font(font).FontSize(10.5).FontWeight(w).TextColor(col).SingleLine()
-			if font == fontMono {
-				t.FontFeatures("tnum")
-			}
-		})
+			ui.Row(c.Key(fmt.Sprintf("%s-opt-%d", id, i))).
+				Grow(1).
+				Height(20).
+				Justify(ui.Center).
+				AlignItems(ui.Center).
+				Children(func() {
+					t := ui.Text(c, label).Font(font).FontSize(10.5).FontWeight(w).TextColor(col).SingleLine()
+					if font == fontMono {
+						t.FontFeatures("tnum")
+					}
+				})
+		}
+	})
 }
 
 // 5a. Interactive Project Pill (Topbar ● Halcyon -> hover crisp white + iris hairline -> click opens project)
