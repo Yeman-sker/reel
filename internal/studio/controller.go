@@ -42,8 +42,16 @@ type frameEntry struct {
 	img *image.RGBA
 }
 
+type renderReq struct {
+	rev    uint64
+	frame  int
+	tl     *renderir.Timeline
+	isMain bool
+}
+
 type Controller struct {
-	mu sync.Mutex
+	mu     sync.Mutex
+	evalMu sync.Mutex
 
 	ProjectPath string
 	Project     *authoring.Project
@@ -72,8 +80,30 @@ type Controller struct {
 	evaluator   *eval.Evaluator
 	audioPlayer AudioPreviewer
 	cacheMax    int
-	cacheList *list.List
-	cacheMap  map[frameKey]*list.Element
+	cacheList   *list.List
+	cacheMap    map[frameKey]*list.Element
+
+	// Stale-while-revalidate async frame renderer (keeps UI clicks < 1ms).
+	lastRenderedFrame *image.RGBA
+	lastRenderedRev   uint64
+	pendingRender     *renderReq
+	pendingThumbs     map[frameKey]*renderReq
+	onFrameReady      func()
+	renderCtx         context.Context
+	renderCancel      context.CancelFunc
+	renderWake        chan struct{}
+	renderWg          sync.WaitGroup
+
+	// Serialized async atomic persistence queue with FlushPersist().
+	persistPending []byte
+	persistGen     uint64
+	persistDoneGen uint64
+	persistErr     error
+	persistClosed  bool
+	persistCond    *sync.Cond
+	persistWake    chan struct{}
+	persistStop    chan struct{}
+	persistWg      sync.WaitGroup
 }
 
 func NewController(projectPath string) (*Controller, error) {
@@ -90,6 +120,7 @@ func NewController(projectPath string) (*Controller, error) {
 		return nil, err
 	}
 
+	rctx, rcancel := context.WithCancel(context.Background())
 	c := &Controller{
 		ProjectPath:      absPath,
 		Project:          proj,
@@ -99,11 +130,23 @@ func NewController(projectPath string) (*Controller, error) {
 		cacheMax:         48,
 		cacheList:        list.New(),
 		cacheMap:         make(map[frameKey]*list.Element, 48),
+		pendingThumbs:    make(map[frameKey]*renderReq),
+		renderCtx:        rctx,
+		renderCancel:     rcancel,
+		renderWake:       make(chan struct{}, 1),
+		persistWake:      make(chan struct{}, 1),
+		persistStop:      make(chan struct{}),
 	}
+	c.persistCond = sync.NewCond(&c.mu)
 	if err := c.recompileLocked(); err != nil {
+		rcancel()
 		_ = ev.Close()
 		return nil, err
 	}
+	c.renderWg.Add(1)
+	go c.renderWorker()
+	c.persistWg.Add(1)
+	go c.persistWorker()
 	if c.Timeline != nil && len(c.Timeline.Clips) > 0 {
 		// Default to the first segment if present so the initial preview showcases the app frame.
 		c.SelectedNodeID = c.Timeline.Clips[0].ID
@@ -119,6 +162,23 @@ func NewController(projectPath string) (*Controller, error) {
 }
 
 func (c *Controller) Close() error {
+	_ = c.FlushPersist()
+
+	c.mu.Lock()
+	alreadyClosed := c.persistClosed
+	c.persistClosed = true
+	c.persistCond.Broadcast()
+	c.mu.Unlock()
+
+	if !alreadyClosed {
+		close(c.persistStop)
+		c.persistWg.Wait()
+		if c.renderCancel != nil {
+			c.renderCancel()
+		}
+		c.renderWg.Wait()
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.audioPlayer != nil {
@@ -126,9 +186,21 @@ func (c *Controller) Close() error {
 		c.audioPlayer = nil
 	}
 	if c.evaluator != nil {
-		return c.evaluator.Close()
+		ev := c.evaluator
+		c.evaluator = nil
+		c.evalMu.Lock()
+		err := ev.Close()
+		c.evalMu.Unlock()
+		return err
 	}
 	return nil
+}
+
+// SetOnFrameReady registers a callback invoked whenever an async rendered frame lands in cache.
+func (c *Controller) SetOnFrameReady(fn func()) {
+	c.mu.Lock()
+	c.onFrameReady = fn
+	c.mu.Unlock()
 }
 
 func (c *Controller) recompileLocked() error {
@@ -144,6 +216,7 @@ func (c *Controller) recompileLocked() error {
 	c.Revision++
 	c.cacheList.Init()
 	clear(c.cacheMap)
+	clear(c.pendingThumbs)
 	if c.Timeline != nil && c.Timeline.TotalFrames > 0 {
 		if c.CurrentFrame >= c.Timeline.TotalFrames {
 			c.CurrentFrame = c.Timeline.TotalFrames - 1
@@ -217,15 +290,7 @@ func (c *Controller) refreshAudioMixAsync(rev uint64, tl *renderir.Timeline) {
 	}
 }
 
-func (c *Controller) saveAtomicLocked() error {
-	if c.Project.SchemaVersion == 0 {
-		c.Project.SchemaVersion = authoring.SchemaVersion
-	}
-	raw, err := json.MarshalIndent(c.Project, "", "  ")
-	if err != nil {
-		return fmt.Errorf("studio: encode project: %w", err)
-	}
-	raw = append(raw, '\n')
+func (c *Controller) writeAtomicRaw(raw []byte) error {
 	dir := filepath.Dir(c.ProjectPath)
 	tmp, err := os.CreateTemp(dir, ".project.reel.*.tmp")
 	if err != nil {
@@ -246,6 +311,82 @@ func (c *Controller) saveAtomicLocked() error {
 		return fmt.Errorf("studio: atomic rename project: %w", err)
 	}
 	return nil
+}
+
+// enqueuePersistLocked snapshots Project JSON in memory and queues an async atomic disk write
+// so UI mutations (SetTheme/SetAspect/UpdateOverride) never block on filesystem I/O.
+func (c *Controller) enqueuePersistLocked() error {
+	if c.Project.SchemaVersion == 0 {
+		c.Project.SchemaVersion = authoring.SchemaVersion
+	}
+	raw, err := json.MarshalIndent(c.Project, "", "  ")
+	if err != nil {
+		return fmt.Errorf("studio: encode project: %w", err)
+	}
+	raw = append(raw, '\n')
+	c.persistPending = raw
+	c.persistGen++
+	select {
+	case c.persistWake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (c *Controller) persistWorker() {
+	defer c.persistWg.Done()
+	for {
+		c.mu.Lock()
+		raw := c.persistPending
+		gen := c.persistGen
+		c.persistPending = nil
+		c.mu.Unlock()
+
+		if raw != nil {
+			err := c.writeAtomicRaw(raw)
+			c.mu.Lock()
+			c.persistErr = err
+			if gen > c.persistDoneGen {
+				c.persistDoneGen = gen
+			}
+			c.persistCond.Broadcast()
+			c.mu.Unlock()
+			continue
+		}
+
+		select {
+		case <-c.persistWake:
+		case <-c.persistStop:
+			// Drain any final pending write before exiting.
+			c.mu.Lock()
+			finalRaw := c.persistPending
+			finalGen := c.persistGen
+			c.persistPending = nil
+			c.mu.Unlock()
+			if finalRaw != nil {
+				err := c.writeAtomicRaw(finalRaw)
+				c.mu.Lock()
+				c.persistErr = err
+				if finalGen > c.persistDoneGen {
+					c.persistDoneGen = finalGen
+				}
+				c.persistCond.Broadcast()
+				c.mu.Unlock()
+			}
+			return
+		}
+	}
+}
+
+// FlushPersist blocks until all queued async project.reel.json writes have completed atomically.
+func (c *Controller) FlushPersist() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	target := c.persistGen
+	for c.persistDoneGen < target && !c.persistClosed {
+		c.persistCond.Wait()
+	}
+	return c.persistErr
 }
 
 func (c *Controller) Seek(frame int) int {
@@ -413,7 +554,7 @@ func (c *Controller) SetTheme(themeID string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Project.Theme = themeID
-	if err := c.saveAtomicLocked(); err != nil {
+	if err := c.enqueuePersistLocked(); err != nil {
 		return err
 	}
 	return c.recompileLocked()
@@ -425,7 +566,7 @@ func (c *Controller) SetAspect(aspect authoring.AspectRatio) error {
 	c.Project.Output.Aspect = aspect
 	c.Project.Output.Width = 0
 	c.Project.Output.Height = 0
-	if err := c.saveAtomicLocked(); err != nil {
+	if err := c.enqueuePersistLocked(); err != nil {
 		return err
 	}
 	return c.recompileLocked()
@@ -443,7 +584,7 @@ func (c *Controller) UpdateOverride(nodeID string, mut func(ov *authoring.NodeOv
 	ov := c.Project.Overrides[nodeID]
 	mut(&ov)
 	c.Project.Overrides[nodeID] = ov
-	if err := c.saveAtomicLocked(); err != nil {
+	if err := c.enqueuePersistLocked(); err != nil {
 		return err
 	}
 	return c.recompileLocked()
@@ -456,7 +597,7 @@ func (c *Controller) ResetOverride(nodeID string) error {
 		return nil
 	}
 	delete(c.Project.Overrides, nodeID)
-	if err := c.saveAtomicLocked(); err != nil {
+	if err := c.enqueuePersistLocked(); err != nil {
 		return err
 	}
 	return c.recompileLocked()
@@ -550,6 +691,142 @@ func (c *Controller) ActiveFocusGuideStageRect() (renderir.Rect, bool) {
 	}, true
 }
 
+func (c *Controller) storeFrameLocked(key frameKey, img *image.RGBA, isMain bool) {
+	if c.Revision == key.rev {
+		if elem, ok := c.cacheMap[key]; ok {
+			elem.Value.(*frameEntry).img = img
+			c.cacheList.MoveToFront(elem)
+		} else {
+			elem := c.cacheList.PushFront(&frameEntry{key: key, img: img})
+			c.cacheMap[key] = elem
+			for c.cacheList.Len() > c.cacheMax {
+				back := c.cacheList.Back()
+				if back == nil {
+					break
+				}
+				c.cacheList.Remove(back)
+				delete(c.cacheMap, back.Value.(*frameEntry).key)
+			}
+		}
+	}
+	if isMain && img != nil {
+		c.lastRenderedFrame = img
+		c.lastRenderedRev = key.rev
+	}
+}
+
+func (c *Controller) renderWorker() {
+	defer c.renderWg.Done()
+	for {
+		c.mu.Lock()
+		// Main viewport frame always takes priority over filmstrip thumbnails.
+		var req *renderReq
+		if c.pendingRender != nil {
+			req = c.pendingRender
+			c.pendingRender = nil
+		} else if len(c.pendingThumbs) > 0 {
+			for k, tr := range c.pendingThumbs {
+				delete(c.pendingThumbs, k)
+				req = tr
+				break
+			}
+		}
+		curRev := c.Revision
+		c.mu.Unlock()
+
+		if req != nil {
+			if req.rev != curRev || req.tl == nil {
+				continue
+			}
+			c.evalMu.Lock()
+			ev := c.evaluator
+			var img *image.RGBA
+			var err error
+			if ev != nil {
+				img, err = ev.EvalFrame(c.renderCtx, req.tl, req.frame)
+			}
+			c.evalMu.Unlock()
+
+			if err == nil && img != nil {
+				c.mu.Lock()
+				c.storeFrameLocked(frameKey{rev: req.rev, frame: req.frame}, img, req.isMain)
+				cb := c.onFrameReady
+				c.mu.Unlock()
+				if cb != nil {
+					cb()
+				}
+			}
+			continue
+		}
+
+		select {
+		case <-c.renderWake:
+		case <-c.renderCtx.Done():
+			return
+		}
+	}
+}
+
+// FrameImageNonBlocking implements Stale-While-Revalidate: returns immediately on cache hit,
+// or returns lastRenderedFrame while coalescing an async background render for (Revision, frame).
+func (c *Controller) FrameImageNonBlocking(frame int) (*image.RGBA, uint64, bool) {
+	c.mu.Lock()
+	tl := c.Timeline
+	rev := c.Revision
+	key := frameKey{rev: rev, frame: frame}
+	if elem, ok := c.cacheMap[key]; ok {
+		c.cacheList.MoveToFront(elem)
+		img := elem.Value.(*frameEntry).img
+		c.lastRenderedFrame = img
+		c.lastRenderedRev = rev
+		c.mu.Unlock()
+		return img, rev, true
+	}
+	if tl != nil {
+		c.pendingRender = &renderReq{rev: rev, frame: frame, tl: tl, isMain: true}
+		select {
+		case c.renderWake <- struct{}{}:
+		default:
+		}
+	}
+	stale := c.lastRenderedFrame
+	staleRev := c.lastRenderedRev
+	c.mu.Unlock()
+	return stale, staleRev, false
+}
+
+// CurrentFrameImageNonBlocking is the zero-blocking UI viewport entry point.
+func (c *Controller) CurrentFrameImageNonBlocking() (*image.RGBA, uint64, bool) {
+	c.mu.Lock()
+	frame := c.CurrentFrame
+	c.mu.Unlock()
+	return c.FrameImageNonBlocking(frame)
+}
+
+// ThumbImageNonBlocking returns a cached thumbnail immediately or schedules a low-priority
+// background render without ever blocking the UI main thread.
+func (c *Controller) ThumbImageNonBlocking(frame int) (*image.RGBA, uint64, bool) {
+	c.mu.Lock()
+	tl := c.Timeline
+	rev := c.Revision
+	key := frameKey{rev: rev, frame: frame}
+	if elem, ok := c.cacheMap[key]; ok {
+		c.cacheList.MoveToFront(elem)
+		img := elem.Value.(*frameEntry).img
+		c.mu.Unlock()
+		return img, rev, true
+	}
+	if tl != nil {
+		c.pendingThumbs[key] = &renderReq{rev: rev, frame: frame, tl: tl, isMain: false}
+		select {
+		case c.renderWake <- struct{}{}:
+		default:
+		}
+	}
+	c.mu.Unlock()
+	return nil, rev, false
+}
+
 func (c *Controller) FrameImage(ctx context.Context, frame int) (*image.RGBA, uint64, error) {
 	c.mu.Lock()
 	tl := c.Timeline
@@ -566,25 +843,21 @@ func (c *Controller) FrameImage(ctx context.Context, frame int) (*image.RGBA, ui
 	if tl == nil {
 		return nil, rev, fmt.Errorf("studio: nil timeline")
 	}
-	img, err := c.evaluator.EvalFrame(ctx, tl, frame)
+	c.evalMu.Lock()
+	ev := c.evaluator
+	if ev == nil {
+		c.evalMu.Unlock()
+		return nil, rev, fmt.Errorf("studio: controller closed")
+	}
+	img, err := ev.EvalFrame(ctx, tl, frame)
+	c.evalMu.Unlock()
 	if err != nil {
 		return nil, rev, err
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.Revision == rev {
-		elem := c.cacheList.PushFront(&frameEntry{key: key, img: img})
-		c.cacheMap[key] = elem
-		for c.cacheList.Len() > c.cacheMax {
-			back := c.cacheList.Back()
-			if back == nil {
-				break
-			}
-			c.cacheList.Remove(back)
-			delete(c.cacheMap, back.Value.(*frameEntry).key)
-		}
-	}
+	c.storeFrameLocked(key, img, true)
 	return img, rev, nil
 }
 

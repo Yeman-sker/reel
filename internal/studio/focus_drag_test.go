@@ -86,6 +86,9 @@ func TestFocusDragPersistsOverrideAtomically(t *testing.T) {
 	}
 
 	// Verify persisted atomically to project.reel.json and recompiled
+	if err := ctrl.FlushPersist(); err != nil {
+		t.Fatalf("FlushPersist failed: %v", err)
+	}
 	reloaded, err := authoring.LoadProject(projPath)
 	if err != nil {
 		t.Fatalf("reload failed: %v", err)

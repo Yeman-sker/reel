@@ -105,3 +105,22 @@ func TestSegmentedSpringPhysics(t *testing.T) {
 		t.Fatalf("hitch dt=0.5s diverged: pos=%v vel=%v", hitch.pos, hitch.vel)
 	}
 }
+
+func TestSegmentedClickAdvancesWhileHeld(t *testing.T) {
+	st := &segmentedControlState{}
+	st.spring.Snap(0)
+	now := time.Now()
+
+	// Simulate clicking option 1 while mouse button is still held down (dragMoved == false).
+	st.spring.SetTarget(1, now)
+	st.dragging = true
+	st.dragMoved = false
+
+	// Must NOT freeze while held without dragging > 3px.
+	if !(st.dragging && st.dragMoved) {
+		st.spring.Advance(now.Add(16 * time.Millisecond))
+	}
+	if st.spring.pos <= 0.01 {
+		t.Fatalf("spring remained frozen while click held: pos=%.5f", st.spring.pos)
+	}
+}

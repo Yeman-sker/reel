@@ -301,11 +301,10 @@ func (a *studioApp) springSegmentedControl(
 	now := time.Now()
 
 	// Sync external selection changes (e.g. verify-shots or project reload) into spring target.
-	if !st.dragging && math.Abs(st.spring.target-float64(selectedIdx)) > 1e-6 {
+	activelyDragging := st.dragging && st.dragMoved
+	if !activelyDragging && math.Abs(st.spring.target-float64(selectedIdx)) > 1e-6 {
 		st.spring.SetTarget(float64(selectedIdx), now)
-	}
-	if !st.dragging {
-		st.spring.Advance(now)
+		a.kickAnimLoop()
 	}
 
 	const pad = float32(3)
@@ -333,19 +332,20 @@ func (a *studioApp) springSegmentedControl(
 
 		if pressed && !st.wasPressed {
 			if math.Abs(ptrSlot-st.spring.pos) <= 0.55 {
-				// Grabbed the sliding thumb directly.
+				// Grabbed the sliding thumb directly; only freezes spring once moved > 3px.
 				st.dragging = true
 				st.dragMoved = false
 				st.dragStartX = px
 				st.dragOffset = ptrSlot - st.spring.pos
-				st.spring.active = false
 			} else {
-				// Clicked another option: launch spring immediately (interruptible!) and allow drag.
+				// Clicked another option: launch spring IMMEDIATELY (0ms response, never frozen on hold!)
 				targetIdx := hoverIdx
 				st.spring.SetTarget(float64(targetIdx), now)
+				a.kickAnimLoop()
 				if targetIdx != selectedIdx && onSelect != nil {
 					onSelect(targetIdx)
 				}
+				// Allow seamless transition to drag only if pointer later moves > 3px.
 				st.dragging = true
 				st.dragMoved = false
 				st.dragStartX = px
@@ -370,11 +370,10 @@ func (a *studioApp) springSegmentedControl(
 			if wasMoved {
 				snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
 				st.spring.SetTarget(float64(snapped), now)
+				a.kickAnimLoop()
 				if snapped != selectedIdx && onSelect != nil {
 					onSelect(snapped)
 				}
-			} else {
-				st.spring.SetTarget(float64(selectedIdx), now)
 			}
 		}
 	} else if !pressed && st.dragging {
@@ -384,14 +383,18 @@ func (a *studioApp) springSegmentedControl(
 		if wasMoved {
 			snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
 			st.spring.SetTarget(float64(snapped), now)
+			a.kickAnimLoop()
 			if snapped != selectedIdx && onSelect != nil {
 				onSelect(snapped)
 			}
-		} else {
-			st.spring.SetTarget(float64(selectedIdx), now)
 		}
 	}
 	st.wasPressed = pressed
+
+	// Advance spring whenever not actively dragging (even while mouse button is still held after a click!).
+	if !(st.dragging && st.dragMoved) {
+		st.spring.Advance(now)
+	}
 
 	curPos := st.spring.pos
 	curVel := st.spring.vel

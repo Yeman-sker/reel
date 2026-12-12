@@ -1024,6 +1024,7 @@ type kubaiAnimManager struct {
 	mu           sync.Mutex
 	states       map[string]*kubaiAnimState
 	forcedFrames map[string]float64 // deterministic progress override for --verify-shots
+	onStart      func()
 }
 
 func newKubaiAnimManager() *kubaiAnimManager {
@@ -1070,6 +1071,7 @@ func (m *kubaiAnimManager) Progress(slotID, iconName string, hovered bool) float
 	}
 
 	now := time.Now()
+	started := false
 	if hovered && !st.wasHovered {
 		if ic, exists := getKubaiIcon(iconName); exists {
 			spanMS, loops := kubaiIconDurationMS(ic)
@@ -1077,9 +1079,13 @@ func (m *kubaiAnimManager) Progress(slotID, iconName string, hovered bool) float
 			st.loops = loops
 			st.startTime = now
 			st.active = true
+			started = true
 		}
 	}
 	st.wasHovered = hovered
+	if started && m.onStart != nil {
+		m.onStart()
+	}
 
 	if !st.active || st.spanMS <= 0 {
 		return 0

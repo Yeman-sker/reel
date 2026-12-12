@@ -30,6 +30,7 @@ type studioApp struct {
 	cachedBM       *ui.Bitmap
 	thumbRev       uint64
 	clipThumbs     map[string]*ui.Bitmap
+	clipThumbRevs  map[string]uint64
 	sliders        map[string]*sliderDragState
 	segments       map[string]*segmentedControlState
 	lastDstRect    renderir.Rect
@@ -38,11 +39,13 @@ type studioApp struct {
 	hoverHandle    studio.FocusHandle
 	hoverCueID     string
 	hoverClipID    string
-	wasPressed      bool
-	scrubbingTrack  bool
+	wasPressed     bool
+	scrubbingTrack bool
 	showFrameNumber bool
+	syncRender      bool
 	openErr         string
 
+	animKick       chan struct{}
 	frameTooltips  []tooltipItem
 	forcedTooltips []string
 	iconAnims      *kubaiAnimManager
@@ -50,12 +53,15 @@ type studioApp struct {
 
 func newStudioApp(projectPath string) (*studioApp, error) {
 	app := &studioApp{
-		cachedFrm:  -1,
-		clipThumbs: make(map[string]*ui.Bitmap),
-		sliders:    make(map[string]*sliderDragState),
-		segments:   make(map[string]*segmentedControlState),
-		iconAnims:  newKubaiAnimManager(),
+		cachedFrm:     -1,
+		clipThumbs:    make(map[string]*ui.Bitmap),
+		clipThumbRevs: make(map[string]uint64),
+		sliders:       make(map[string]*sliderDragState),
+		segments:      make(map[string]*segmentedControlState),
+		animKick:      make(chan struct{}, 1),
+		iconAnims:     newKubaiAnimManager(),
 	}
+	app.iconAnims.onStart = app.kickAnimLoop
 	if projectPath != "" {
 		if err := app.loadProject(projectPath); err != nil {
 			return nil, err
@@ -64,17 +70,33 @@ func newStudioApp(projectPath string) (*studioApp, error) {
 	return app, nil
 }
 
+func (a *studioApp) kickAnimLoop() {
+	if a.animKick == nil {
+		return
+	}
+	select {
+	case a.animKick <- struct{}{}:
+	default:
+	}
+}
+
 func (a *studioApp) loadProject(projectPath string) error {
 	ctrl, err := studio.NewController(projectPath)
 	if err != nil {
 		return err
 	}
+	ctrl.SetOnFrameReady(func() {
+		if a.win != nil {
+			a.win.Update(func() {})
+		}
+	})
 	a.mu.Lock()
 	old := a.ctrl
 	a.ctrl = ctrl
 	a.cachedBM = nil
 	a.cachedFrm = -1
 	clear(a.clipThumbs)
+	clear(a.clipThumbRevs)
 	a.thumbRev = 0
 	a.openErr = ""
 	a.mu.Unlock()
@@ -119,20 +141,48 @@ func (a *studioApp) currentBitmap() *ui.Bitmap {
 		a.mu.Unlock()
 		return bm
 	}
+	prevBM := a.cachedBM
+	syncMode := a.syncRender
 	a.mu.Unlock()
 
-	img, actualRev, err := a.ctrl.FrameImage(context.Background(), frame)
-	if err != nil || img == nil {
-		return nil
+	if syncMode {
+		img, actualRev, err := a.ctrl.FrameImage(context.Background(), frame)
+		if err != nil || img == nil {
+			return prevBM
+		}
+		bm := ui.NewBitmap(img)
+		a.mu.Lock()
+		a.cachedRev = actualRev
+		a.cachedFrm = frame
+		a.cachedBM = bm
+		a.mu.Unlock()
+		return bm
 	}
-	bm := ui.NewBitmap(img)
 
-	a.mu.Lock()
-	a.cachedRev = actualRev
-	a.cachedFrm = frame
-	a.cachedBM = bm
-	a.mu.Unlock()
-	return bm
+	// Interactive Stale-While-Revalidate path: NEVER blocks UI main thread.
+	img, actualRev, fresh := a.ctrl.CurrentFrameImageNonBlocking()
+	if fresh && img != nil {
+		bm := ui.NewBitmap(img)
+		a.mu.Lock()
+		a.cachedRev = actualRev
+		a.cachedFrm = frame
+		a.cachedBM = bm
+		a.mu.Unlock()
+		return bm
+	}
+	if prevBM != nil {
+		return prevBM
+	}
+	if img != nil {
+		bm := ui.NewBitmap(img)
+		a.mu.Lock()
+		a.cachedRev = actualRev
+		a.cachedFrm = frame
+		a.cachedBM = bm
+		a.mu.Unlock()
+		return bm
+	}
+	return nil
 }
 
 func (a *studioApp) clipThumbBitmap(clipID string, sampleFrame int) *ui.Bitmap {
@@ -141,28 +191,49 @@ func (a *studioApp) clipThumbBitmap(clipID string, sampleFrame int) *ui.Bitmap {
 	}
 	rev := a.ctrl.Revision
 	a.mu.Lock()
-	if a.thumbRev != rev {
-		clear(a.clipThumbs)
-		a.thumbRev = rev
-	}
-	if bm, ok := a.clipThumbs[clipID]; ok {
+	syncMode := a.syncRender
+	if syncMode {
+		if a.thumbRev != rev {
+			clear(a.clipThumbs)
+			a.thumbRev = rev
+		}
+		if bm, ok := a.clipThumbs[clipID]; ok {
+			a.mu.Unlock()
+			return bm
+		}
+		a.mu.Unlock()
+
+		img, _, err := a.ctrl.FrameImage(context.Background(), sampleFrame)
+		if err != nil || img == nil {
+			return nil
+		}
+		bm := ui.NewBitmap(img)
+		a.mu.Lock()
+		if a.thumbRev == rev {
+			a.clipThumbs[clipID] = bm
+		}
 		a.mu.Unlock()
 		return bm
 	}
+
+	prevBM := a.clipThumbs[clipID]
+	if prevBM != nil && a.clipThumbRevs[clipID] == rev {
+		a.mu.Unlock()
+		return prevBM
+	}
 	a.mu.Unlock()
 
-	img, _, err := a.ctrl.FrameImage(context.Background(), sampleFrame)
-	if err != nil || img == nil {
-		return nil
-	}
-	bm := ui.NewBitmap(img)
-
-	a.mu.Lock()
-	if a.thumbRev == rev {
+	// Interactive non-blocking thumbnail refresh: keep stale thumb until background render lands.
+	img, actualRev, fresh := a.ctrl.ThumbImageNonBlocking(sampleFrame)
+	if fresh && img != nil {
+		bm := ui.NewBitmap(img)
+		a.mu.Lock()
 		a.clipThumbs[clipID] = bm
+		a.clipThumbRevs[clipID] = actualRev
+		a.mu.Unlock()
+		return bm
 	}
-	a.mu.Unlock()
-	return bm
+	return prevBM
 }
 
 func (a *studioApp) startPlaybackLoop(ctx context.Context) {
@@ -172,6 +243,10 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-a.animKick:
+			if a.win != nil {
+				a.win.Update(func() {})
+			}
 		case <-ticker.C:
 			if a.win == nil {
 				continue
@@ -232,6 +307,7 @@ func main() {
 		})
 
 		if *verifyShots != "" {
+			app.syncRender = true
 			go runVerifyShots(app, *verifyShots)
 		} else {
 			go app.startPlaybackLoop(ctx)

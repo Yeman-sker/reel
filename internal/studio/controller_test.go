@@ -7,7 +7,9 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"reel/internal/engine"
 	"reel/pkg/authoring"
@@ -118,7 +120,10 @@ func TestStudioControllerOverrideAndPersistenceLoop(t *testing.T) {
 		t.Fatalf("recompiled cam-hero zoom = %+v, want 1.65", cam)
 	}
 
-	// Reload from disk to prove atomic JSON persistence
+	// Reload from disk after FlushPersist to prove atomic JSON persistence
+	if err := ctrl.FlushPersist(); err != nil {
+		t.Fatalf("FlushPersist failed: %v", err)
+	}
 	reloaded, err := authoring.LoadProject(projPath)
 	if err != nil {
 		t.Fatalf("reload project.reel.json failed: %v", err)
@@ -158,5 +163,85 @@ func TestStudioControllerOverrideAndPersistenceLoop(t *testing.T) {
 	img2, r2, err := ctrl.FrameImage(context.Background(), 0)
 	if err != nil || img1 != img2 || r1 != r2 {
 		t.Fatalf("expected identical cached frame pointer on second call")
+	}
+}
+
+func TestStudioAsyncFrameAndPersistNonBlocking(t *testing.T) {
+	projPath := setupStudioFixture(t)
+	ctrl, err := NewController(projPath)
+	if err != nil {
+		t.Fatalf("NewController failed: %v", err)
+	}
+	defer ctrl.Close()
+
+	// Seed one rendered frame so stale-while-revalidate has a valid prior frame.
+	seedImg, seedRev, err := ctrl.FrameImage(context.Background(), ctrl.CurrentFrame)
+	if err != nil || seedImg == nil {
+		t.Fatalf("seed FrameImage failed: %v", err)
+	}
+
+	readyCh := make(chan struct{}, 8)
+	var readyCalls atomic.Int32
+	ctrl.SetOnFrameReady(func() {
+		readyCalls.Add(1)
+		select {
+		case readyCh <- struct{}{}:
+		default:
+		}
+	})
+
+	// Rapid consecutive theme + aspect switches must not block on disk I/O or frame render.
+	t0 := time.Now()
+	if err := ctrl.SetTheme(theme.StudioID); err != nil {
+		t.Fatalf("SetTheme(studio) failed: %v", err)
+	}
+	if err := ctrl.SetAspect(authoring.Aspect9x16); err != nil {
+		t.Fatalf("SetAspect(9:16) failed: %v", err)
+	}
+	if err := ctrl.SetTheme(theme.KyotoID); err != nil {
+		t.Fatalf("SetTheme(kyoto) failed: %v", err)
+	}
+	if err := ctrl.SetAspect(authoring.Aspect1x1); err != nil {
+		t.Fatalf("SetAspect(1:1) failed: %v", err)
+	}
+	staleImg, staleRev, fresh := ctrl.CurrentFrameImageNonBlocking()
+	clickElapsed := time.Since(t0)
+
+	if fresh {
+		t.Fatalf("expected stale=false fresh on cache miss right after recompile")
+	}
+	if staleImg != seedImg || staleRev != seedRev {
+		t.Fatalf("expected stale-while-revalidate to return previous valid frame")
+	}
+	t.Logf("4x rapid theme/aspect switch + non-blocking viewport call took %v", clickElapsed)
+
+	// Wait for background async worker to deliver latest revision.
+	targetRev := ctrl.Revision
+	deadline := time.After(5 * time.Second)
+	for {
+		img, rev, ok := ctrl.CurrentFrameImageNonBlocking()
+		if ok && rev == targetRev && img != nil {
+			if img.Bounds().Dx() != 1080 || img.Bounds().Dy() != 1080 {
+				t.Fatalf("expected 1:1 rendered frame 1080x1080, got %dx%d", img.Bounds().Dx(), img.Bounds().Dy())
+			}
+			break
+		}
+		select {
+		case <-readyCh:
+		case <-deadline:
+			t.Fatalf("timed out waiting for async frame render rev=%d (readyCalls=%d)", targetRev, readyCalls.Load())
+		}
+	}
+
+	// FlushPersist guarantees the final state is atomically persisted on disk.
+	if err := ctrl.FlushPersist(); err != nil {
+		t.Fatalf("FlushPersist failed: %v", err)
+	}
+	reloaded, err := authoring.LoadProject(projPath)
+	if err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	if reloaded.Theme != theme.KyotoID || reloaded.Output.Aspect != authoring.Aspect1x1 {
+		t.Fatalf("persisted state mismatch: theme=%q aspect=%q", reloaded.Theme, reloaded.Output.Aspect)
 	}
 }
