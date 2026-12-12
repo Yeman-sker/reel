@@ -37,9 +37,10 @@ type studioApp struct {
 	hoverHandle    studio.FocusHandle
 	hoverCueID     string
 	hoverClipID    string
-	wasPressed     bool
-	scrubbingTrack bool
-	openErr        string
+	wasPressed      bool
+	scrubbingTrack  bool
+	showFrameNumber bool
+	openErr         string
 
 	frameTooltips  []tooltipItem
 	forcedTooltips []string

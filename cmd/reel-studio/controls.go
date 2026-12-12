@@ -97,27 +97,6 @@ func drawGlassIsland(p *ui.Painter, r ui.Rect, radius float32) {
 	p.Stroke(inner, colGlassRim, max(radius-0.75, 0), 1.2)
 }
 
-// drawPrimaryIrisButton paints a Linear-style precision flat violet (#5B55B4) primary CTA
-// with 1px deeper solid border, 1px crisp top cool-white inner highlight, and neutral micro-shadow.
-func drawPrimaryIrisButton(p *ui.Painter, r ui.Rect, rad float32, hovered, pressed bool) {
-	p.Shadow(r, rad, 0, 1.5, 4.5, 0, colIrisCTAShadow)
-	fill := colIrisCTA
-	border := colIrisCTABorder
-	switch {
-	case pressed:
-		fill = colIrisCTAPressed
-	case hovered:
-		fill = colIrisCTAHover
-		border = colIrisCTABorderHover
-	}
-	p.Fill(r, fill, rad)
-	// Top 1px cool-white inner highlight clipped cleanly inside the rounded button
-	p.Clip(r, rad, func() {
-		p.Line(r.X+1, r.Y+1.25, r.X+r.W-1, r.Y+1.25, 1.0, colIrisCTATopHighlight)
-	})
-	p.Stroke(r, border, rad, 1.0)
-}
-
 type sliderDragState struct {
 	dragging bool
 	hovered  bool

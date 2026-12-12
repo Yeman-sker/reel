@@ -215,6 +215,7 @@
       <a href="#compare">改前 vs 改后对比</a>
       <a href="#screens">最新实机（5 屏）</a>
       <a href="#tokens">5 阶鸢尾紫</a>
+      <a href="#buttons">液态精工按钮</a>
       <a href="#typography">字体与文案</a>
     </nav>
   </div>
@@ -223,24 +224,24 @@
 <main>
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · 4 档字阶 + 极致减法隐式化对比</div>
-    <h2 class="sec-title">字阶重构 × 极致减法对比（左：改前显式冗余版｜右：改后极简隐式版）</h2>
-    <p class="sec-desc">左：改前（长顶栏前缀 + 检查器分组标/装饰图标 + 满屏刻度数字与片段字 + 欢迎页说明书）｜右：改后（仅留 `● Halcyon`、移除自解释分组标与装饰图标、刻度纯短线、片段名仅选中/悬停显现、欢迎页极简「打开项目」+ 4 档统一字阶）。</p>
+    <div class="sec-kicker">00 · Before vs After · 方案 A 液态精工按钮体系对比</div>
+    <h2 class="sec-title">5 类按钮组件统一重构（左：改前零散绘制版｜右：改后液态精工规范版）</h2>
+    <p class="sec-desc">全界面 5 类按钮已统一收口至 <code>cmd/reel-studio/buttons.go</code>：Primary CTA（Linear `#5B55B4` + 顶部内高光）、Ghost/Toggle 图标钮（常态透明无框、激活 `#EFEAF9` + 细边）、Soft Tinted 重置钮、Recessed 凹槽分段器（顶部 1px 内凹阴影 + 浮起白卡）、可交互 `● Halcyon` 项目胶囊（点击切换工程）与可点击 `00:03.67 ↔ f220/360` 时间码胶囊。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：分组小标退后至 10pt、分段与滑块数值取消 600 粗体、时间轴刻度尺 9.5pt 浅墨</div>
+          <div class="screen-note">重点看：顶栏透明 Ghost 图标、绿色柔光环项目胶囊、凹槽分段器内凹顶影、播控聚焦开关激活态、雾丁香重置钮</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前字号字重版</span>
+            <span class="cmp-badge before">BEFORE · 改前零散按钮版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
               <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 4 档统一字阶版</span>
+            <span class="cmp-badge after">AFTER · 液态精工统一按钮版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
               <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
             </div>
@@ -251,17 +252,17 @@
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">欢迎画廊页对比</div>
-          <div class="screen-note">重点看：主标收紧至 20pt / 600 (-0.3 字距)、主钮 11.5pt / 500、底部快捷键 10pt</div>
+          <div class="screen-note">重点看：Primary CTA「打开项目」统一走 <code>drawPrimaryCTAButton</code>（Linear `#5B55B4` + `#4A449E` 1px 实边 + 顶部冷白高光 + 克制微影）</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前字号字重版</span>
+            <span class="cmp-badge before">BEFORE · 改前零散按钮版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/04-iris-welcome.png')">
               <img src="./shots/before/04-iris-welcome.png" alt="改前 欢迎页" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 4 档统一字阶版</span>
+            <span class="cmp-badge after">AFTER · 液态精工统一按钮版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
               <img src="./shots/04-iris-welcome.png" alt="改后 欢迎页" />
             </div>
@@ -398,9 +399,44 @@
     </div>
   </section>
 
-  <!-- 3. Typography & Localization -->
+  <!-- 3. Button Component System (Liquid Precision) -->
+  <section id="buttons">
+    <div class="sec-kicker">03 · Button System · 方案 A 液态精工（buttons.go）</div>
+    <h2 class="sec-title">5 类统一按钮组件规范</h2>
+    <div class="panel">
+      <div class="surface-grid">
+        <div class="surface-tile">
+          <h4>1. Primary CTA 主操作钮</h4>
+          <p>欢迎页「打开项目」(32px) &amp; 顶栏「导出」(26×26)。纯平 `#5B55B4`（悬停 `#645EC0`、按压 `#504AA3`）+ `1px #4A449E` 实边 + 顶部 `rgba(255,255,255,0.22)` 内高光 + 克制贴地微影。</p>
+          <div class="mono-meta">drawPrimaryCTAButton · press sink 0.5px</div>
+        </div>
+        <div class="surface-tile">
+          <h4>2. Ghost / Toggle 图标钮</h4>
+          <p>顶栏 Still/Grid (26×26) &amp; 播控 5 钮 (24×24)。常态透明无框 `#4F4D63`；悬停 `#F3EFFA` + 细边；开关激活态常驻 `#EFEAF9` + `rgba(107,79,168,0.30)` 细边 + 顶部纯白微光。</p>
+          <div class="mono-meta">ghostToggleIconBtn · frameless idle</div>
+        </div>
+        <div class="surface-tile">
+          <h4>3. Soft Tinted 功能钮</h4>
+          <p>检查器重置纯图标钮 (24×24)。常态 `rgba(243,239,250,0.88)` + `rgba(142,114,200,0.22)` 细边 + `#6B4FA8` 图标；悬停加深 `#EAE1F8` + `#5B55B4`。</p>
+          <div class="mono-meta">softUtilityIconBtn · conditional on override</div>
+        </div>
+        <div class="surface-tile">
+          <h4>4. Recessed 凹槽分段器</h4>
+          <p>舞台主题与画幅比例分段器。外槽 `rgba(38,33,51,0.052)` + 顶部 `1px` 内凹阴影；激活白卡 `#FFFFFF` + 极细边 + 柔和浮起影；未激活项悬停文字加深为主墨。</p>
+          <div class="mono-meta">recessedSegmentWell / recessedSegmentItem</div>
+        </div>
+        <div class="surface-tile">
+          <h4>5. Interactive 项目与时间码胶囊</h4>
+          <p>顶栏 `● Halcyon` 带绿点柔光环，点击唤起原生文件选择器切换项目；播控 `00:03.67` 可点击实时切换 `f220 / 360` 帧号，悬停浮现雾丁香细边与 Tooltip。</p>
+          <div class="mono-meta">projectPillBtn / timecodePillBtn</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Typography & Localization -->
   <section id="typography">
-    <div class="sec-kicker">03 · Typography &amp; Localization</div>
+    <div class="sec-kicker">04 · Typography &amp; Localization</div>
     <h2 class="sec-title">中文为主 · 专业名词英文 · 三档原生字体</h2>
     <div class="panel two-col">
       <div class="type-list">
