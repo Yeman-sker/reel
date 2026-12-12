@@ -20,13 +20,13 @@ type tooltipItem struct {
 }
 
 var (
-	colTooltipBg     = ui.RGBA(35, 30, 51, 0.94)
-	colTooltipRim    = ui.RGBA(255, 255, 255, 0.14)
-	colTooltipShadow = ui.RGBA(18, 15, 28, 0.22)
-	colTooltipText   = ui.RGB(255, 255, 255)
-	colKeycapBg      = ui.RGBA(207, 194, 234, 0.18)
-	colKeycapBorder  = ui.RGBA(207, 194, 234, 0.32)
-	colKeycapText    = ui.RGB(238, 233, 250)
+	colTooltipBg     = ui.RGBA(36, 36, 32, 0.94)
+	colTooltipRim    = ui.RGBA(255, 255, 250, 0.16)
+	colTooltipShadow = ui.RGBA(28, 28, 24, 0.20)
+	colTooltipText   = ui.RGB(255, 255, 253)
+	colKeycapBg      = ui.RGBA(180, 220, 235, 0.18)
+	colKeycapBorder  = ui.RGBA(180, 220, 235, 0.34)
+	colKeycapText    = ui.Hex("#E9F4F7")
 )
 
 func (a *studioApp) resetFrameTooltips() {

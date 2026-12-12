@@ -83,7 +83,7 @@ func TestEvalFrameBothThemes(t *testing.T) {
 	}
 	defer ev.Close()
 
-	for _, themeID := range []string{theme.KyotoID, theme.StudioID} {
+	for _, themeID := range []string{theme.PondID, theme.KyotoID, theme.StudioID} {
 		tl := &renderir.Timeline{
 			ProjectID:   "eval-test",
 			Title:       "Eval Test",

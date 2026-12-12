@@ -7,10 +7,10 @@ import (
 	"github.com/egoist/mygo/ui/shader"
 )
 
-// Kage fragment shader for the Luminous Pearl × Iris Liquid Glass workspace backdrop:
-// cool pearl base (#F8F7FB -> #F1EFF7) + subtle lavender mist (#EAE4F7) & lilac haze (#F3EFFA)
-// atmospheric corner washes + fine etched-glass micro-grain.
-const pearlBackdropShaderSrc = `package main
+// Kage fragment shader for the Atelier Pond cotton-paper watercolor backdrop:
+// warm cotton paper (#F6F5EF -> #F1F0E8) + upper-left watercolor sky-teal (#DDF0F6)
+// and lower-right tender lotus-leaf green (#EEF4D8) washes + fine watercolor paper micro-grain.
+const pondBackdropShaderSrc = `package main
 
 var GrainStrength float
 
@@ -23,32 +23,32 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	sz := rectSize()
 	uv := pos / max(sz, vec2(1, 1))
 
-	// Luminous pearl base with a whisper of cool lilac-white
-	topPearl := vec3(0.974, 0.970, 0.986)
-	botPearl := vec3(0.946, 0.942, 0.968)
-	col := mix(topPearl, botPearl, clamp(uv.y*0.82 + uv.x*0.18, 0.0, 1.0))
+	// Warm cotton paper base (#F6F5EF -> #F1F0E8)
+	topPaper := vec3(0.965, 0.961, 0.937)
+	botPaper := vec3(0.945, 0.941, 0.910)
+	col := mix(topPaper, botPaper, clamp(uv.y*0.82 + uv.x*0.18, 0.0, 1.0))
 
-	// Primary lavender-mist atmospheric wash (#EAE4F7) in upper-right & lower-right
-	dLav1 := length((uv - vec2(0.88, 0.16)) * vec2(1.05, 1.2))
-	lav1 := exp(-dLav1 * dLav1 * 2.3) * 0.50
-	col = mix(col, vec3(0.918, 0.894, 0.969), clamp(lav1, 0.0, 0.52))
+	// Upper-left watercolor sky-teal wash (#DDF0F6)
+	dTeal := length((uv - vec2(0.14, 0.14)) * vec2(1.05, 1.15))
+	teal := exp(-dTeal * dTeal * 2.3) * 0.56
+	col = mix(col, vec3(0.867, 0.941, 0.965), clamp(teal, 0.0, 0.58))
 
-	// Secondary soft lavender mist (#EAE4F7) in lower-left corner
-	dLav2 := length((uv - vec2(0.12, 0.88)) * vec2(1.15, 1.05))
-	lav2 := exp(-dLav2 * dLav2 * 2.7) * 0.42
-	col = mix(col, vec3(0.918, 0.894, 0.969), clamp(lav2, 0.0, 0.44))
+	// Secondary soft morning-dew sky glow near upper-right edge
+	dDew := length((uv - vec2(0.88, 0.18)) * vec2(1.2, 1.1))
+	dew := exp(-dDew * dDew * 2.9) * 0.28
+	col = mix(col, vec3(0.914, 0.957, 0.969), clamp(dew, 0.0, 0.30))
 
-	// Tier-1 mist lilac (#F3EFFA) airy halo behind center-upper canvas
-	dLilac := length((uv - vec2(0.46, 0.12)) * vec2(1.1, 1.3))
-	lilac := exp(-dLilac * dLilac * 2.6) * 0.34
-	col = mix(col, vec3(0.953, 0.937, 0.980), clamp(lilac, 0.0, 0.36))
+	// Lower-right tender lotus-leaf green wash (#EEF4D8)
+	dLotus := length((uv - vec2(0.86, 0.86)) * vec2(1.05, 1.1))
+	lotus := exp(-dLotus * dLotus * 2.4) * 0.54
+	col = mix(col, vec3(0.933, 0.957, 0.847), clamp(lotus, 0.0, 0.56))
 
-	// Subtle cool iris veil near lower-right dock edge
-	dIris := length((uv - vec2(0.92, 0.84)) * vec2(1.2, 1.0))
-	iris := exp(-dIris * dIris * 2.8) * 0.32
-	col = mix(col, vec3(0.896, 0.874, 0.958), clamp(iris, 0.0, 0.34))
+	// Subtle warm paper breath near lower-left
+	dWarm := length((uv - vec2(0.12, 0.88)) * vec2(1.25, 1.1))
+	warm := exp(-dWarm * dWarm * 3.0) * 0.24
+	col = mix(col, vec3(0.933, 0.957, 0.847), clamp(warm, 0.0, 0.26))
 
-	// Fine frosted micro-grain (subtle etched-glass tactile finish, zero blotchiness)
+	// Fine watercolor cotton-paper micro-grain
 	g1 := hash12(floor(pos)) - 0.5
 	g2 := hash12(floor(pos) + vec2(37.0, 17.0)) - 0.5
 	grain := (g1 + g2) * GrainStrength
@@ -59,21 +59,21 @@ func Fragment(dst vec4, pos vec2) vec4 {
 `
 
 var (
-	pearlShaderOnce sync.Once
-	pearlShader     *shader.Shader
+	pondShaderOnce sync.Once
+	pondShader     *shader.Shader
 )
 
-func getPearlShader() *shader.Shader {
-	pearlShaderOnce.Do(func() {
-		pearlShader = shader.MustCompile(pearlBackdropShaderSrc)
+func getPondShader() *shader.Shader {
+	pondShaderOnce.Do(func() {
+		pondShader = shader.MustCompile(pondBackdropShaderSrc)
 	})
-	return pearlShader
+	return pondShader
 }
 
-func drawPearlBackdrop(p *ui.Painter, r ui.Rect) {
-	getPearlShader().Draw(p, r, shader.Options{
+func drawPondBackdrop(p *ui.Painter, r ui.Rect) {
+	getPondShader().Draw(p, r, shader.Options{
 		Uniforms: map[string]any{
-			"GrainStrength": float32(0.017),
+			"GrainStrength": float32(0.018),
 		},
 	})
 }

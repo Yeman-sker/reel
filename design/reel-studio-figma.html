@@ -3,20 +3,21 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Reel Studio · 实机界面与设计规范</title>
+<title>Reel Studio · Atelier Pond 荷塘棉纸视觉规范与实机对比</title>
 <style>
   :root {
-    --iris-1: #F3EFFA;
-    --iris-2: #CFC2EA;
-    --iris-3: #8E72C8;
-    --iris-4: #6B4FA8;
-    --iris-5: #5B55B4;
+    --pond-1: #E9F4F7;
+    --pond-2: #B4DCEB;
+    --pond-3: #5FAAC4;
+    --pond-4: #2F728E;
+    --maple:  #C85A3A;
+    --lotus:  #7FA650;
 
-    --ink-1: #1E1B26;
-    --ink-2: #686278;
-    --ink-3: #9690A6;
-    --hairline: rgba(38, 33, 51, 0.08);
-    --card-bg: rgba(255, 255, 255, 0.90);
+    --ink-1: #242420;
+    --ink-2: #64635C;
+    --ink-3: #96948B;
+    --hairline: rgba(36, 36, 32, 0.09);
+    --card-bg: rgba(255, 255, 252, 0.90);
 
     --font-ui: "PingFang SC", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", sans-serif;
     --font-display: "SF Pro Display", "PingFang SC", -apple-system, sans-serif;
@@ -30,15 +31,15 @@
     color: var(--ink-1);
     -webkit-font-smoothing: antialiased;
     background:
-      radial-gradient(60% 420px at 10% 0%, #EAE4F7 0%, transparent 70%),
-      radial-gradient(50% 420px at 92% 0%, #F3EFFA 0%, transparent 70%),
-      #F5F4F9;
+      radial-gradient(55% 420px at 10% 0%, #DDF0F6 0%, transparent 70%),
+      radial-gradient(55% 420px at 92% 100%, #EEF4D8 0%, transparent 70%),
+      #F6F5EF;
     min-height: 100vh;
   }
 
   header {
     position: sticky; top: 0; z-index: 50;
-    background: rgba(246, 245, 250, 0.95);
+    background: rgba(246, 245, 239, 0.96);
     border-bottom: 1px solid var(--hairline);
   }
   .header-inner {
@@ -47,19 +48,19 @@
   }
   .brand {
     display: flex; align-items: center; gap: 9px;
-    font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--iris-5);
+    font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--ink-1);
   }
   .brand-dot {
-    width: 9px; height: 9px; border-radius: 50%;
-    background: var(--iris-3); box-shadow: 0 0 0 3px var(--iris-1);
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--lotus); box-shadow: 0 0 0 3px rgba(127, 166, 80, 0.16);
   }
   nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   nav a {
     text-decoration: none; font-size: 12.5px; font-weight: 500;
-    color: var(--ink-2); padding: 6px 12px; border-radius: 999px;
+    color: var(--ink-2); padding: 6px 11px; border-radius: 8px;
     transition: background 0.14s ease, color 0.14s ease;
   }
-  nav a:hover { background: var(--iris-1); color: var(--iris-4); }
+  nav a:hover { background: var(--pond-1); color: var(--pond-4); }
 
   main {
     max-width: 1240px; margin: 0 auto;
@@ -69,7 +70,7 @@
   section { scroll-margin-top: 72px; }
   .sec-kicker {
     font-family: var(--font-mono); font-size: 11px; font-weight: 600;
-    letter-spacing: 1px; text-transform: uppercase; color: var(--iris-3);
+    letter-spacing: 1px; text-transform: uppercase; color: var(--pond-4);
     margin-bottom: 6px;
   }
   .sec-title {
@@ -77,36 +78,35 @@
     color: var(--ink-1); margin-bottom: 8px;
   }
   .sec-desc {
-    font-size: 13.5px; color: var(--ink-2); line-height: 1.6; margin-bottom: 20px;
+    font-size: 13.5px; color: var(--ink-2); line-height: 1.65; margin-bottom: 20px;
   }
 
   .compare-list { display: flex; flex-direction: column; gap: 22px; }
   .compare-pair {
-    background: var(--card-bg); border: 1px solid #fff; border-radius: 20px;
-    padding: 18px; box-shadow: 0 12px 30px rgba(38, 33, 51, 0.06);
+    background: var(--card-bg); border: 1px solid var(--hairline); border-radius: 16px;
+    padding: 18px; box-shadow: 0 12px 30px rgba(36, 34, 28, 0.055);
   }
   .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .cmp-col { display: flex; flex-direction: column; gap: 8px; }
   .cmp-badge {
     display: inline-flex; align-items: center; gap: 6px;
     font-family: var(--font-mono); font-size: 11px; font-weight: 600;
-    padding: 3px 9px; border-radius: 999px; width: fit-content;
+    padding: 3px 9px; border-radius: 7px; width: fit-content;
   }
-  .cmp-badge.before { background: rgba(38, 33, 51, 0.07); color: var(--ink-2); }
-  .cmp-badge.after { background: var(--iris-1); color: var(--iris-4); }
+  .cmp-badge.before { background: rgba(36, 36, 32, 0.07); color: var(--ink-2); }
+  .cmp-badge.after { background: var(--pond-1); color: var(--pond-4); }
 
-  /* ── Real Native 2x Retina Screens (Hero Front-and-Center) ── */
-  .screen-list { display: flex; flex-direction: column; gap: 28px; }
+  .screen-list { display: flex; flex-direction: column; gap: 26px; }
   .screen-card {
     background: var(--card-bg);
-    border: 1px solid #fff;
-    border-radius: 22px;
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
     padding: 18px 18px 16px;
-    box-shadow: 0 14px 36px rgba(38, 33, 51, 0.065), 0 1px 3px rgba(38, 33, 51, 0.04);
+    box-shadow: 0 14px 36px rgba(36, 34, 28, 0.06), 0 1px 3px rgba(36, 34, 28, 0.04);
   }
   .screen-head {
     display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-    padding: 2px 6px 14px;
+    padding: 2px 4px 14px;
   }
   .screen-name {
     font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--ink-1);
@@ -114,94 +114,88 @@
   }
   .screen-tag {
     font-family: var(--font-mono); font-size: 11px; font-weight: 500;
-    padding: 2px 9px; border-radius: 999px;
-    background: var(--iris-1); color: var(--iris-4);
+    padding: 2px 8px; border-radius: 7px;
+    background: var(--pond-1); color: var(--pond-4);
   }
   .screen-note { font-size: 12.5px; color: var(--ink-2); }
   .screen-img-wrap {
-    border-radius: 14px; overflow: hidden;
+    border-radius: 12px; overflow: hidden;
     border: 1px solid var(--hairline);
-    cursor: zoom-in; background: #F2F1F7;
+    cursor: zoom-in; background: #F1F0E8;
   }
   .screen-img-wrap img { width: 100%; display: block; }
+  .poster-wrap {
+    display: flex; justify-content: center; padding: 24px;
+    border-radius: 12px; background: #F1F0E8; border: 1px solid var(--hairline);
+  }
+  .poster-wrap img {
+    max-height: 680px; width: auto; max-width: 100%;
+    border-radius: 12px; cursor: zoom-in;
+    box-shadow: 0 16px 40px rgba(36, 34, 28, 0.12);
+  }
 
-  /* ── Tokens & Typography Panels ── */
   .panel {
     background: var(--card-bg);
-    border: 1px solid #fff;
-    border-radius: 22px;
-    box-shadow: 0 12px 32px rgba(38, 33, 51, 0.055), 0 1px 3px rgba(38, 33, 51, 0.04);
-    padding: 26px;
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(36, 34, 28, 0.055);
+    padding: 24px;
   }
-  .swatch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 18px; }
+  .swatch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 18px; }
   .swatch-card {
-    border-radius: 16px; overflow: hidden; background: #fff;
+    border-radius: 12px; overflow: hidden; background: #fff;
     border: 1px solid var(--hairline); cursor: pointer;
     transition: transform 0.14s ease, box-shadow 0.14s ease;
   }
-  .swatch-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(107, 79, 168, 0.12); }
-  .swatch-chip { height: 80px; padding: 10px 12px; display: flex; align-items: flex-end; }
+  .swatch-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(47, 114, 142, 0.12); }
+  .swatch-chip { height: 76px; padding: 10px 12px; display: flex; align-items: flex-end; }
   .swatch-tier {
     font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
-    padding: 3px 8px; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.85); color: var(--iris-5);
+    padding: 3px 8px; border-radius: 6px;
+    background: rgba(255, 255, 252, 0.88); color: var(--ink-1);
   }
-  .swatch-body { padding: 12px 14px 14px; }
-  .swatch-name { font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
-  .swatch-hex { font-family: var(--font-mono); font-size: 12px; color: var(--iris-4); margin-bottom: 6px; }
+  .swatch-body { padding: 12px 13px 14px; }
+  .swatch-name { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+  .swatch-hex { font-family: var(--font-mono); font-size: 12px; color: var(--pond-4); margin-bottom: 6px; }
   .swatch-role { font-size: 11.5px; color: var(--ink-2); line-height: 1.5; }
 
-  .surface-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .surface-tile { border-radius: 16px; padding: 18px; border: 1px solid var(--hairline); background: #fff; }
-  .surface-tile.pearl {
+  .surface-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .surface-tile { border-radius: 12px; padding: 16px; border: 1px solid var(--hairline); background: #fff; }
+  .surface-tile.pond {
     background:
-      radial-gradient(70% 80% at 15% 15%, #EAE4F7 0%, transparent 70%),
-      linear-gradient(150deg, #F7F6FA 0%, #EFEFF5 100%);
+      radial-gradient(65% 80% at 15% 15%, #DDF0F6 0%, transparent 70%),
+      radial-gradient(65% 80% at 88% 88%, #EEF4D8 0%, transparent 70%),
+      #F6F5EF;
   }
-  .surface-tile h4 { font-size: 13.5px; font-weight: 600; margin-bottom: 5px; }
+  .surface-tile h4 { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
   .surface-tile p { font-size: 12px; color: var(--ink-2); line-height: 1.55; }
-  .mono-meta { font-family: var(--font-mono); font-size: 11px; color: var(--iris-4); margin-top: 8px; }
+  .mono-meta { font-family: var(--font-mono); font-size: 11px; color: var(--pond-4); margin-top: 8px; }
 
-  .two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; }
-  .type-list { display: flex; flex-direction: column; gap: 12px; }
-  .type-item {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    padding: 14px 16px; border-radius: 14px; background: #fff; border: 1px solid var(--hairline);
-  }
-  .type-meta { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); text-align: right; white-space: nowrap; }
-  .lex-group { display: flex; flex-direction: column; gap: 14px; }
-  .lex-card { padding: 16px 18px; border-radius: 14px; background: #fff; border: 1px solid var(--hairline); }
-  .lex-card h4 { font-size: 12.5px; font-weight: 600; color: var(--iris-4); margin-bottom: 10px; }
-  .tags { display: flex; flex-wrap: wrap; gap: 7px; }
-  .tag { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--iris-1); color: var(--iris-5); }
-  .tag.en { font-family: var(--font-mono); font-size: 11.5px; background: #fff; border: 1px solid var(--iris-2); color: var(--iris-4); }
-
-  /* ── Click-to-Zoom Fullscreen Lightbox ── */
   .lightbox {
     position: fixed; inset: 0; z-index: 200;
-    background: rgba(24, 21, 32, 0.88);
+    background: rgba(28, 28, 24, 0.90);
     display: none; align-items: center; justify-content: center;
     padding: 28px; cursor: zoom-out;
   }
   .lightbox.open { display: flex; }
   .lightbox img {
     max-width: 96vw; max-height: 92vh;
-    border-radius: 14px;
+    border-radius: 12px;
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
   }
 
   .toast {
     position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(10px);
     opacity: 0; pointer-events: none; z-index: 300;
-    padding: 8px 16px; border-radius: 999px;
-    background: var(--iris-5); color: #fff; font-family: var(--font-mono); font-size: 12px;
+    padding: 8px 16px; border-radius: 8px;
+    background: var(--ink-1); color: #fff; font-family: var(--font-mono); font-size: 12px;
     transition: all 0.16s ease;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
   @media (max-width: 960px) {
     .swatch-grid { grid-template-columns: repeat(2, 1fr); }
-    .surface-grid, .two-col { grid-template-columns: 1fr; }
+    .surface-grid, .compare-grid { grid-template-columns: 1fr; }
     .screen-head { flex-direction: column; align-items: flex-start; }
   }
 </style>
@@ -210,39 +204,39 @@
 
 <header>
   <div class="header-inner">
-    <div class="brand"><span class="brand-dot"></span>Reel Studio · 实机界面与设计规范</div>
+    <div class="brand"><span class="brand-dot"></span>Reel Studio · Atelier Pond 荷塘棉纸视觉规范</div>
     <nav>
-      <a href="#compare">改前 vs 改后对比</a>
+      <a href="#compare">鸢尾紫 vs 荷塘棉纸</a>
       <a href="#screens">最新实机（5 屏）</a>
-      <a href="#tokens">5 阶鸢尾紫</a>
-      <a href="#typography">字体与文案</a>
+      <a href="#poster">1:√2 海报样张</a>
+      <a href="#tokens">荷塘色阶体系</a>
     </nav>
   </div>
 </header>
 
 <main>
-  <!-- 0. Side-by-Side Before vs After Comparison -->
+  <!-- 0. Before (Iris) vs After (Atelier Pond) -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · 小巧精工 + 纯图标化 + 全局 Tooltip 对比</div>
-    <h2 class="sec-title">小巧精工前后对比（左：改前大尺寸版｜右：改后小巧纯图标版）</h2>
-    <p class="sec-desc">左：改前（宽检查器 316px + 高时间轴 144px + 文字按钮）｜右：改后（244px 检查器 + 98px 时间轴 + 26×26px 纯图标顶栏 + 30px 播控条 + 全局悬浮 Tooltip，将更多空间留给中心 16:9 光学视口）。</p>
+    <div class="sec-kicker">00 · Before vs After · 全面视觉重构对比</div>
+    <h2 class="sec-title">改前（鸢尾紫）vs 改后（Atelier Pond · 荷塘棉纸水彩）</h2>
+    <p class="sec-desc">严格保留小巧精工尺寸（顶栏 34px / 播控 30px / 检查器 244px / 时间轴 98px）与全局悬浮 Tooltip 体系，全量重构为棉纸暖白 `#F6F5EF` + 水彩天青/嫩荷叶绿柔光 + 深湖青 `#2F728E` + 1% 暖枫叶红 `#C85A3A` 点睛。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：主视口面积明显放大，顶栏 3 枚操作钮与检查器「重置」全纯图标化</div>
+          <div class="screen-note">重点看：棉纸水彩画布、三主题与四画幅（含「海报」）、深湖青取景角标与 1% 枫叶红播放针帽/Cue 核</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前大尺寸版</span>
+            <span class="cmp-badge before">BEFORE · 鸢尾紫小巧版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
-              <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
+              <img src="./shots/before/02-iris-focus.png" alt="改前 鸢尾紫聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 小巧精工纯图标版</span>
+            <span class="cmp-badge after">AFTER · Atelier Pond 荷塘棉纸</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
-              <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
+              <img src="./shots/02-iris-focus.png" alt="改后 荷塘棉纸聚焦态" />
             </div>
           </div>
         </div>
@@ -251,17 +245,17 @@
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">欢迎画廊页对比</div>
-          <div class="screen-note">重点看：卡片收精致至 388px、主按钮收紧至 32px 高 / 9px 圆角</div>
+          <div class="screen-note">重点看：棉纸暖白水彩柔光 + 深湖青取景徽章与主按钮 + 中心 1% 暖枫叶红光圈点</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前大尺寸版</span>
+            <span class="cmp-badge before">BEFORE · 鸢尾紫小巧版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/04-iris-welcome.png')">
               <img src="./shots/before/04-iris-welcome.png" alt="改前 欢迎页" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 小巧精工版</span>
+            <span class="cmp-badge after">AFTER · Atelier Pond 荷塘棉纸</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
               <img src="./shots/04-iris-welcome.png" alt="改后 欢迎页" />
             </div>
@@ -274,166 +268,141 @@
   <!-- 1. Real Native 2x Retina Screens -->
   <section id="screens">
     <div class="sec-kicker">01 · Real Native 2× Retina Screens</div>
-    <h2 class="sec-title">Reel Studio 真实界面截图（点击任意大图可全屏细看）</h2>
-    <p class="sec-desc">以下均为 MyGo Metal 原生实机渲染的 2560×1600（2× Retina）真实截图，非模拟图。</p>
+    <h2 class="sec-title">Atelier Pond 真实实机界面（5 屏 · 点击全屏细看）</h2>
+    <p class="sec-desc">以下均为 MyGo Metal 原生实机渲染的 2560×1600（2× Retina）真实截图。</p>
 
     <div class="screen-list">
       <div class="screen-card">
         <div class="screen-head">
-          <div class="screen-name">01 · 默认态（Today）<span class="screen-tag">2560 × 1600</span></div>
-          <div class="screen-note">晨曦珍珠淡紫磨砂画布 · 全悬浮玻璃岛 · 首帧缩略图胶片轨</div>
+          <div class="screen-name">01 · 默认态（Pond Paper 舞台）<span class="screen-tag">2560 × 1600</span></div>
+          <div class="screen-note">棉纸暖白水彩背景 · 嫩荷绿状态点 · 深湖青导出纯图标 · 1% 枫叶红播放针帽</div>
         </div>
         <div class="screen-img-wrap" onclick="openLightbox('./shots/01-iris-default.png')">
-          <img src="./shots/01-iris-default.png" alt="Reel Studio 默认态" />
+          <img src="./shots/01-iris-default.png" alt="Atelier Pond 默认态" />
         </div>
       </div>
 
       <div class="screen-card">
         <div class="screen-head">
           <div class="screen-name">02 · 聚焦精修态（Share Drawer）<span class="screen-tag">2560 × 1600</span></div>
-          <div class="screen-note">深鸢尾紫 L 型取景器角标 · 雾丁香重置胶囊 · 三层紫阶精密滑块</div>
+          <div class="screen-note">深湖青 4px 圆弧 L 角标 · 晨露浅青 24×24 重置钮 · 枫叶红激活 Cue 珍珠核</div>
         </div>
         <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
-          <img src="./shots/02-iris-focus.png" alt="Reel Studio 聚焦精修态" />
+          <img src="./shots/02-iris-focus.png" alt="Atelier Pond 聚焦态" />
         </div>
       </div>
 
       <div class="screen-card">
         <div class="screen-head">
           <div class="screen-name">03 · 暗色视频对比态（Studio Dark）<span class="screen-tag">2560 × 1600</span></div>
-          <div class="screen-note">亮色晨曦珍珠磨砂外壳托举暗调成片，色彩层次克制清晰</div>
+          <div class="screen-note">手工荷塘棉纸外壳托举暗调发布会成片，明暗呼应克制沉稳</div>
         </div>
         <div class="screen-img-wrap" onclick="openLightbox('./shots/03-iris-dark-video.png')">
-          <img src="./shots/03-iris-dark-video.png" alt="Reel Studio 暗色视频对比态" />
+          <img src="./shots/03-iris-dark-video.png" alt="Atelier Pond 暗色视频态" />
         </div>
       </div>
 
       <div class="screen-card">
         <div class="screen-head">
           <div class="screen-name">04 · 无参启动欢迎画廊页<span class="screen-tag">2560 × 1600</span></div>
-          <div class="screen-note">小巧欢迎卡 388px · Linear 精工紫 32px 主钮 · 中英混排基线对齐</div>
+          <div class="screen-note">388px 宣纸主卡 · 深湖青 32px 精工主钮 · 1% 暖枫叶红光圈点睛</div>
         </div>
         <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
-          <img src="./shots/04-iris-welcome.png" alt="Reel Studio 欢迎画廊页" />
+          <img src="./shots/04-iris-welcome.png" alt="Atelier Pond 欢迎画廊页" />
         </div>
       </div>
 
       <div class="screen-card">
         <div class="screen-head">
           <div class="screen-name">05 · 全局悬浮 Tooltip 实机态<span class="screen-tag">2560 × 1600</span></div>
-          <div class="screen-note">深紫墨磨砂胶囊 · 顶栏导出向下锚定防裁切 · 播控 Space 键帽 · 时间轴 Cue 珍珠提示</div>
+          <div class="screen-note">暖炭墨磨砂胶囊 · 浅青微透 Space 键帽 · 顶栏导出 / 播控 / Cue 三点位防裁切展示</div>
         </div>
         <div class="screen-img-wrap" onclick="openLightbox('./shots/05-iris-tooltip.png')">
-          <img src="./shots/05-iris-tooltip.png" alt="Reel Studio 全局悬浮 Tooltip 实机态" />
+          <img src="./shots/05-iris-tooltip.png" alt="Atelier Pond 全局悬浮 Tooltip 实机态" />
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 2. 5-Tier Iris Color Scale -->
+  <!-- 2. Engine Pond Paper × 1:√2 Poster Output -->
+  <section id="poster">
+    <div class="sec-kicker">02 · Reel Engine · pond-paper × poster (1080×1530)</div>
+    <h2 class="sec-title">引擎直出样张：`pond-paper` 舞台 × `1:√2` 印刷海报画幅</h2>
+    <p class="sec-desc">由新版 `/Users/yem/.local/bin/reel still` 基于 Halcyon 实机素材渲染（`aspect: "poster"` 自动归一为 `1080×1530`）。展示棉纸暖白基底、左上水彩天青与右下嫩荷叶绿双角柔光、湖青竖条宣纸 Callout 与 1% 暖枫叶红点击波纹/按键 HUD 点睛。</p>
+    <div class="screen-card">
+      <div class="screen-head">
+        <div class="screen-name">06 · 引擎直出 `pond-paper × poster`<span class="screen-tag">1080 × 1530 · 1:√2</span></div>
+        <div class="screen-note">零裁切安全区居中构图 · 湖青外环 + 1% 暖枫叶红内环波纹 · 宣纸白字幕卡</div>
+      </div>
+      <div class="poster-wrap">
+        <img src="./shots/06-engine-pond-poster.png" alt="Reel Engine pond-paper 1:√2 Poster" onclick="openLightbox(this.src)" />
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Atelier Pond Color Tokens -->
   <section id="tokens">
-    <div class="sec-kicker">02 · Color &amp; Surface Tokens</div>
-    <h2 class="sec-title">5 阶鸢尾淡紫配色体系（点击色卡复制 Hex）</h2>
+    <div class="sec-kicker">03 · Color &amp; Surface Tokens</div>
+    <h2 class="sec-title">水彩荷塘 4 阶湖青 + 1% 暖枫叶红点睛（点击色卡复制 Hex）</h2>
     <div class="panel">
       <div class="swatch-grid">
-        <div class="swatch-card" onclick="copyHex('#F3EFFA')">
-          <div class="swatch-chip" style="background:#F3EFFA;"><span class="swatch-tier">Tier 1</span></div>
+        <div class="swatch-card" onclick="copyHex('#E9F4F7')">
+          <div class="swatch-chip" style="background:#E9F4F7;"><span class="swatch-tier">Tier 1</span></div>
           <div class="swatch-body">
-            <div class="swatch-name">雾丁香</div>
-            <div class="swatch-hex">#F3EFFA</div>
-            <div class="swatch-role">重置胶囊底色、幽灵图标悬停柔底、画布角落轻紫柔光</div>
+            <div class="swatch-name">晨露浅青</div>
+            <div class="swatch-hex">#E9F4F7</div>
+            <div class="swatch-role">顶栏/播控幽灵图标悬停柔底、24×24 重置钮底色、Grid duotone 柔底</div>
           </div>
         </div>
-        <div class="swatch-card" onclick="copyHex('#CFC2EA')">
-          <div class="swatch-chip" style="background:#CFC2EA;"><span class="swatch-tier">Tier 2</span></div>
+        <div class="swatch-card" onclick="copyHex('#B4DCEB')">
+          <div class="swatch-chip" style="background:#B4DCEB;"><span class="swatch-tier">Tier 2</span></div>
           <div class="swatch-body">
-            <div class="swatch-name">浅薰衣草</div>
-            <div class="swatch-hex">#CFC2EA</div>
-            <div class="swatch-role">选中片段外发光、次级滑块轨道、未激活 Cue 珍珠外环</div>
+            <div class="swatch-name">晴空浅蓝</div>
+            <div class="swatch-hex">#B4DCEB</div>
+            <div class="swatch-role">选中片段外柔光、滑块次级轨道、未激活 Cue 外环、聚焦框静默外晕</div>
           </div>
         </div>
-        <div class="swatch-card" onclick="copyHex('#8E72C8')">
-          <div class="swatch-chip" style="background:#8E72C8;"><span class="swatch-tier">Tier 3</span></div>
+        <div class="swatch-card" onclick="copyHex('#5FAAC4')">
+          <div class="swatch-chip" style="background:#5FAAC4;"><span class="swatch-tier">Tier 3</span></div>
           <div class="swatch-body">
-            <div class="swatch-name">莫兰迪淡紫</div>
-            <div class="swatch-hex">#8E72C8</div>
-            <div class="swatch-role">主滑块激活轨道、贯穿时间轴播放针细线、选中片段描边</div>
+            <div class="swatch-name">水彩天青</div>
+            <div class="swatch-hex">#5FAAC4</div>
+            <div class="swatch-role">滑块激活轨道、选中片段描边、贯穿时间轴垂直播放针细线</div>
           </div>
         </div>
-        <div class="swatch-card" onclick="copyHex('#6B4FA8')">
-          <div class="swatch-chip" style="background:#6B4FA8;"><span class="swatch-tier">Tier 4</span></div>
+        <div class="swatch-card" onclick="copyHex('#2F728E')">
+          <div class="swatch-chip" style="background:#2F728E;border-bottom:1px solid #235A72;"><span class="swatch-tier">Tier 4</span></div>
           <div class="swatch-body">
-            <div class="swatch-name">深鸢尾紫</div>
-            <div class="swatch-hex">#6B4FA8</div>
-            <div class="swatch-role">播放针顶帽、视口 L 型取景角标、Cue 实心核、重置字色</div>
+            <div class="swatch-name">深湖青</div>
+            <div class="swatch-hex">#2F728E</div>
+            <div class="swatch-role">导出主钮 &amp; 欢迎页主钮（纯平 + 1px 深边 + 冷白顶高光）、L 型角标、重置图标</div>
           </div>
         </div>
-        <div class="swatch-card" onclick="copyHex('#5B55B4')">
-          <div class="swatch-chip" style="background:#5B55B4;border-bottom:1px solid #4A449E;"><span class="swatch-tier">Tier 5</span></div>
+        <div class="swatch-card" onclick="copyHex('#C85A3A')">
+          <div class="swatch-chip" style="background:#C85A3A;"><span class="swatch-tier">1% Spark</span></div>
           <div class="swatch-body">
-            <div class="swatch-name">Linear 精工紫</div>
-            <div class="swatch-hex">#5B55B4</div>
-            <div class="swatch-role">右上角「导出」与欢迎页主操作钮，纯平实色 + 1px 深边 #4A449E + 顶部冷白内高光</div>
+            <div class="swatch-name">暖枫叶红</div>
+            <div class="swatch-hex">#C85A3A</div>
+            <div class="swatch-role">严格 1% 点睛：播放针顶部微圆帽、激活 Cue 珍珠核、欢迎页徽章中心点</div>
           </div>
         </div>
       </div>
 
       <div class="surface-grid">
-        <div class="surface-tile pearl">
-          <h4>Kage 晨曦珍珠磨砂画布</h4>
-          <p>珍珠白基底 + 极淡薰衣草雾 `#EAE4F7` 角落径向光晕 + 程序化蚀刻磨砂微粒。</p>
-          <div class="mono-meta">GrainStrength: 0.017 · GPU Shader</div>
+        <div class="surface-tile pond">
+          <h4>Kage 荷塘棉纸水彩画布</h4>
+          <p>棉纸暖白 `#F6F5EF → #F1F0E8` + 左上水彩天青 `#DDF0F6` 与右下嫩荷叶绿 `#EEF4D8` 漫射柔光 + 纸纹微粒。</p>
+          <div class="mono-meta">GrainStrength: 0.018 · GPU Shader</div>
         </div>
         <div class="surface-tile">
-          <h4>液态悬浮玻璃岛（Glass Island）</h4>
-          <p>半透珍珠白 + 1.2px 纯白高光内缘 + 多层柔和漫射投影，零生硬矩形边框。</p>
-          <div class="mono-meta">radius: 20–22px · alpha: 0.78</div>
+          <h4>宣纸白悬浮玻璃岛</h4>
+          <p>半透宣纸白 `rgba(255,255,252,0.85)` + 1px 极细铅笔灰描边 `rgba(36,36,32,0.09)` + 柔和暖影。</p>
+          <div class="mono-meta">radius: 16px · ink: #242420 / #64635C</div>
         </div>
         <div class="surface-tile">
-          <h4>文字墨色层级</h4>
-          <p>主墨 `#1E1B26`（微紫深墨，久看不刺眼）、次墨 `#686278`、弱化 `#9690A6`。</p>
-          <div class="mono-meta">Contrast ≥ 11.4:1</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3. Typography & Localization -->
-  <section id="typography">
-    <div class="sec-kicker">03 · Typography &amp; Localization</div>
-    <h2 class="sec-title">中文为主 · 专业名词英文 · 三档原生字体</h2>
-    <div class="panel two-col">
-      <div class="type-list">
-        <div class="type-item">
-          <div style="font-family:var(--font-display);font-size:20px;font-weight:600;">Reel Studio · Share Drawer</div>
-          <div class="type-meta">SF Pro Display<br/>18–20pt SemiBold</div>
-        </div>
-        <div class="type-item">
-          <div style="font-family:var(--font-ui);font-size:14px;font-weight:500;">舞台主题 · 画幅比例 · 镜头变焦 · 聚光压暗</div>
-          <div class="type-meta">PingFang SC<br/>12–13pt Medium/Regular</div>
-        </div>
-        <div class="type-item">
-          <div style="font-family:var(--font-mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;">00:03.67 · 1.48× · 72% · +0ms</div>
-          <div class="type-meta">SF Mono (tnum)<br/>等宽数字不抖动</div>
-        </div>
-      </div>
-      <div class="lex-group">
-        <div class="lex-card">
-          <h4>中文操作与控件标签</h4>
-          <div class="tags">
-            <span class="tag">导出</span><span class="tag">重置</span><span class="tag">舞台主题</span>
-            <span class="tag">画幅比例</span><span class="tag">画面缩放</span><span class="tag">镜头变焦</span>
-            <span class="tag">聚光压暗</span><span class="tag">时间微调</span>
-          </div>
-        </div>
-        <div class="lex-card">
-          <h4>保留英文的专业术语与品牌</h4>
-          <div class="tags">
-            <span class="tag en">Reel Studio</span><span class="tag en">Kyoto Paper</span>
-            <span class="tag en">Studio Dark</span><span class="tag en">16:9 / 9:16 / 1:1</span>
-            <span class="tag en">Still</span><span class="tag en">Preview Sheet</span>
-            <span class="tag en">MP4</span><span class="tag en">project.reel.json</span>
-          </div>
+          <h4>暖炭墨全局 Tooltip</h4>
+          <p>顶层 PassThrough 绘制 `rgba(36,36,32,0.94)` + 0.5px 暖白内缘 + 浅青微透快捷键帽。</p>
+          <div class="mono-meta">radius: 7px · auto clamp &amp; flip</div>
         </div>
       </div>
     </div>
@@ -441,31 +410,27 @@
 </main>
 
 <div class="lightbox" id="lightbox" onclick="closeLightbox()">
-  <img id="lightboxImg" src="" alt="放大预览" />
+  <img id="lightbox-img" src="" alt="Full preview" />
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
-  let tt;
-  function showToast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(tt);
-    tt = setTimeout(() => el.classList.remove('show'), 1400);
-  }
-  function copyHex(hex) {
-    navigator.clipboard?.writeText(hex).catch(() => {});
-    showToast('已复制 ' + hex);
-  }
   function openLightbox(src) {
-    document.getElementById('lightboxImg').src = src;
+    document.getElementById('lightbox-img').src = src;
     document.getElementById('lightbox').classList.add('open');
   }
   function closeLightbox() {
     document.getElementById('lightbox').classList.remove('open');
   }
-  window.addEventListener('keydown', (e) => {
+  function copyHex(hex) {
+    navigator.clipboard && navigator.clipboard.writeText(hex);
+    const t = document.getElementById('toast');
+    t.textContent = '已复制 ' + hex;
+    t.classList.add('show');
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+  }
+  document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeLightbox();
   });
 </script>

@@ -14,6 +14,7 @@ const stageShaderSrc = `package main
 var BgTop vec4
 var BgBottom vec4
 var GlowColor vec4
+var GlowSecondary vec4
 var Params vec4 // x: glowStrength, y: grainStrength, z: vignette, w: unused
 
 func hash12(p vec2) float {
@@ -33,10 +34,10 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	glow := exp(-gDist * gDist * 2.6) * Params.x
 	col = mix(col, GlowColor.rgb, clamp(glow, 0.0, 0.65))
 
-	// Secondary subtle bottom-right warmth/depth
+	// Secondary subtle bottom-right warmth/depth (e.g., tender lotus-leaf green in pond-paper)
 	gDist2 := length((uv - vec2(0.82, 0.88)) * vec2(1.2, 1.0))
-	glow2 := exp(-gDist2 * gDist2 * 3.2) * (Params.x * 0.45)
-	col = mix(col, GlowColor.rgb, clamp(glow2, 0.0, 0.35))
+	glow2 := exp(-gDist2 * gDist2 * 2.8) * (Params.x * 0.65)
+	col = mix(col, GlowSecondary.rgb, clamp(glow2, 0.0, 0.48))
 
 	// Subtle organic paper grain
 	n := (hash12(floor(pos)) - 0.5) * 2.0 * Params.y

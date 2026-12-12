@@ -92,7 +92,7 @@ func drawIconViewfinder(p *ui.Painter, r ui.Rect, active bool, col ui.Color) {
 	box := ui.Rect{X: cx - s, Y: cy - s*0.82, W: s * 2, H: s * 1.64}
 	drawCornerBracketsThin(p, box, s*0.55, 1.7, col)
 	if active {
-		p.Fill(ui.Rect{X: cx - 2.2, Y: cy - 2.2, W: 4.4, H: 4.4}, colIrisDeep, 2.2)
+		p.Fill(ui.Rect{X: cx - 2.2, Y: cy - 2.2, W: 4.4, H: 4.4}, colPondDeep, 2.2)
 	} else {
 		p.Fill(ui.Rect{X: cx - 1.8, Y: cy - 1.8, W: 3.6, H: 3.6}, col, 1.8)
 	}
@@ -104,7 +104,7 @@ func drawIconStill(p *ui.Painter, r ui.Rect, col ui.Color) {
 	s := min(r.W, r.H) * 0.34
 	frame := ui.Rect{X: cx - s, Y: cy - s*0.78, W: s * 2, H: s * 1.56}
 	p.Stroke(frame, col, 3, 1.5)
-	p.Fill(ui.Rect{X: frame.X + s*0.35, Y: frame.Y + s*0.32, W: 3.2, H: 3.2}, colIrisMid, 1.6)
+	p.Fill(ui.Rect{X: frame.X + s*0.35, Y: frame.Y + s*0.32, W: 3.2, H: 3.2}, colPondMid, 1.6)
 	var mtn ui.Path
 	mtn.MoveTo(frame.X+2.5, frame.Y+frame.H-2.5)
 	mtn.LineTo(frame.X+frame.W*0.42, frame.Y+frame.H*0.45)
@@ -125,8 +125,8 @@ func drawIconGrid(p *ui.Painter, r ui.Rect, col ui.Color) {
 	p.Stroke(ui.Rect{X: x0, Y: y0, W: cell, H: cell}, col, 2, 1.5)
 	p.Stroke(ui.Rect{X: x0 + cell + gap, Y: y0, W: cell, H: cell}, col, 2, 1.5)
 	p.Stroke(ui.Rect{X: x0, Y: y0 + cell + gap, W: cell, H: cell}, col, 2, 1.5)
-	p.Fill(ui.Rect{X: x0 + cell + gap, Y: y0 + cell + gap, W: cell, H: cell}, colIrisMist, 2)
-	p.Stroke(ui.Rect{X: x0 + cell + gap, Y: y0 + cell + gap, W: cell, H: cell}, colIrisMid, 2, 1.4)
+	p.Fill(ui.Rect{X: x0 + cell + gap, Y: y0 + cell + gap, W: cell, H: cell}, colPondMist, 2)
+	p.Stroke(ui.Rect{X: x0 + cell + gap, Y: y0 + cell + gap, W: cell, H: cell}, colPondMid, 2, 1.4)
 }
 
 func drawIconExport(p *ui.Painter, r ui.Rect, col ui.Color) {

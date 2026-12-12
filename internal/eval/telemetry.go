@@ -39,6 +39,10 @@ func drawClickRipples(
 	srcW := float64(seg.SourceWidth)
 	srcH := float64(seg.SourceHeight)
 	accent := pack.Stage.Accent
+	spark := pack.Stage.SparkAccent
+	if spark.A == 0 {
+		spark = accent
+	}
 
 	for _, rip := range seg.ClickRipples {
 		df := frame - rip.Frame
@@ -61,11 +65,11 @@ func drawClickRipples(
 		p.FillPath(&outer, toUIColor(accent, 0.16*fade))
 		p.StrokePath(&outer, float32(2.6*(1.0-0.45*u)), toUIColor(accent, 0.78*fade))
 
-		// Inner crisp accent ring
+		// Inner crisp accent ring (uses 1% SparkAccent when defined, e.g., maple-red in pond-paper)
 		rInner := float32(6.0 + ease*28.0)
 		var inner ui.Path
 		inner.Circle(cx, cy, rInner)
-		p.StrokePath(&inner, float32(2.0*(1.0-0.3*u)), toUIColor(accent, 0.92*fade))
+		p.StrokePath(&inner, float32(2.0*(1.0-0.3*u)), toUIColor(spark, 0.92*fade))
 	}
 }
 
@@ -186,13 +190,17 @@ func drawKeystrokeHUDs(
 		p.Fill(pillRect, toUIColor(pack.Typography.CardBg, a), 14)
 		p.Stroke(pillRect, toUIColor(pack.Typography.CardBorder, a), 14, 1.2)
 
-		// Accent keycap indicator dot
+		// Accent keycap indicator dot (uses 1% SparkAccent when set)
+		dotCol := pack.Stage.Accent
+		if pack.Stage.SparkAccent.A > 0 {
+			dotCol = pack.Stage.SparkAccent
+		}
 		p.Fill(ui.Rect{
 			X: pillX + padX - 4,
 			Y: pillY + (pillH-8)/2,
 			W: 8,
 			H: 8,
-		}, toUIColor(pack.Stage.Accent, a), 4)
+		}, toUIColor(dotCol, a), 4)
 
 		p.RichText(pillX+padX+dotSpace-4, pillY+padY, tw+10, keySpan)
 	}
