@@ -258,66 +258,6 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 	})
 }
 
-func (a *studioApp) viewTransportPill(c *ui.Context) {
-	totalFrames := 0
-	if a.ctrl.Timeline != nil {
-		totalFrames = a.ctrl.Timeline.TotalFrames
-	}
-	tcPrimary, tcSecondary := formatTransportReadout(
-		a.ctrl.FormatTimecode(a.ctrl.CurrentFrame),
-		a.ctrl.CurrentFrame,
-		totalFrames,
-		a.showFrameNumber,
-	)
-
-	ui.Row(c.Key("transport-pill")).
-		Height(30).
-		Padding(0, 10).
-		AlignItems(ui.Center).
-		Gap(4).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			drawGlassIsland(p, r, radiusTransport)
-		}).
-		Children(func() {
-			if a.ghostToggleIconBtn(c.Key("tr-prev"), 24, radiusControl, 15, "skip-back", "tr-prev", "上一帧", "←", tipAbove, false).Clicked() {
-				a.ctrl.Step(-1)
-			}
-
-			playIcon := "play"
-			if a.ctrl.Playing {
-				playIcon = "pause"
-			}
-			if a.ghostToggleIconBtn(c.Key("tr-play"), 24, radiusControl, 15, playIcon, "tr-play", "播放 / 暂停", "Space", tipAbove, a.ctrl.Playing).Clicked() {
-				a.ctrl.TogglePlay()
-			}
-
-			if a.ghostToggleIconBtn(c.Key("tr-next"), 24, radiusControl, 15, "skip-forward", "tr-next", "下一帧", "→", tipAbove, false).Clicked() {
-				a.ctrl.Step(1)
-			}
-
-			// Interactive Timecode Pill: click toggles 00:03.67 <-> f220 / 360
-			if a.timecodePillBtn(c.Key("tr-timecode"), tcPrimary, tcSecondary).Clicked() {
-				a.showFrameNumber = !a.showFrameNumber
-			}
-
-			ui.Box(c).Size(1, 14).Background(colHairlineLight)
-
-			muteTip := "静音"
-			volIcon := "volume-2"
-			if a.ctrl.Muted {
-				muteTip = "开启声音"
-				volIcon = "volume-x"
-			}
-			if a.ghostToggleIconBtn(c.Key("tr-mute"), 24, radiusControl, 15, volIcon, "tr-mute", muteTip, "M", tipAbove, a.ctrl.Muted).Clicked() {
-				a.ctrl.ToggleMute()
-			}
-
-			if a.ghostToggleIconBtn(c.Key("tr-guide"), 24, radiusControl, 15, "focus", "tr-guide", "聚焦参考框", "", tipAbove, a.ctrl.ShowFocusOverlay).Clicked() {
-				a.ctrl.ShowFocusOverlay = !a.ctrl.ShowFocusOverlay
-			}
-		})
-}
-
 func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 	node, hasNode := a.ctrl.SelectedNode()
 	headerTitle := "检视器"
@@ -385,57 +325,94 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 
 			ui.Box(c).Height(1).FillWidth().Background(colHairlineSoft)
 
-			// Precision Sliders (3px track, 12px/14px thumb, 11.5pt SF Mono value)
+			// Precision Sliders (Bipolar center-fill, magnetic detent, spring track/thumb, double-click reset)
 			if hasNode {
 				ov := a.ctrl.OverrideFor(node.ID)
 				if _, cam, isCam := a.ctrl.SelectedCameraKeyframe(); isCam {
-					a.precisionSlider(c, "zoom-"+node.ID, "镜头变焦", fmt.Sprintf("%.2f×", cam.Zoom),
-						cam.Zoom, 1.0, 2.2, false,
-						func(v float64) {
+					a.precisionSlider(c, sliderSpec{
+						Key:         "zoom-" + node.ID,
+						Label:       "镜头变焦",
+						Value:       cam.Zoom,
+						Min:         1.0,
+						Max:         2.2,
+						DefaultVal:  1.0,
+						HasDefault:  true,
+						FormatValue: func(v float64) string { return fmt.Sprintf("%.2f×", v) },
+						OnCommit: func(v float64) {
 							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
 								z := round2(v)
 								o.Zoom = &z
 							})
 						},
-					)
-					a.precisionSlider(c, "spot-"+node.ID, "聚光压暗", fmt.Sprintf("%.0f%%", cam.Spotlight*100),
-						cam.Spotlight, 0.0, 1.0, true,
-						func(v float64) {
+					})
+					a.precisionSlider(c, sliderSpec{
+						Key:         "spot-" + node.ID,
+						Label:       "聚光压暗",
+						Value:       cam.Spotlight,
+						Min:         0.0,
+						Max:         1.0,
+						DefaultVal:  0.0,
+						HasDefault:  true,
+						Accent:      true,
+						FormatValue: func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
+						OnCommit: func(v float64) {
 							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
 								s := round2(v)
 								o.Spotlight = &s
 							})
 						},
-					)
+					})
 				} else if node.Kind == string(renderir.ClipSegment) {
 					curScale := 1.0
 					if ov.Scale != nil && *ov.Scale > 0 {
 						curScale = *ov.Scale
 					}
-					a.precisionSlider(c, "scale-"+node.ID, "画面缩放", fmt.Sprintf("%.2f×", curScale),
-						curScale, 0.7, 1.2, true,
-						func(v float64) {
+					a.precisionSlider(c, sliderSpec{
+						Key:         "scale-" + node.ID,
+						Label:       "画面缩放",
+						Value:       curScale,
+						Min:         0.7,
+						Max:         1.2,
+						DefaultVal:  1.0,
+						HasDefault:  true,
+						Accent:      true,
+						FormatValue: func(v float64) string { return fmt.Sprintf("%.2f×", v) },
+						OnCommit: func(v float64) {
 							_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
 								s := round2(v)
 								o.Scale = &s
 							})
 						},
-					)
+					})
 				}
 
 				var startDelta int64
 				if ov.StartDeltaMs != nil {
 					startDelta = *ov.StartDeltaMs
 				}
-				a.precisionSlider(c, "timing-"+node.ID, "时间微调", fmt.Sprintf("%+dms", startDelta),
-					float64(startDelta), -1000, 1000, false,
-					func(v float64) {
-						snapped := int64(math.Round(v/50.0)) * 50
+				if a.timeline != nil && a.timeline.draggingCueID == node.ID && a.timeline.dragCueMoved {
+					startDelta = a.timeline.dragCuePreviewDeltaMs
+				}
+				a.precisionSlider(c, sliderSpec{
+					Key:        "timing-" + node.ID,
+					Label:      "时间微调",
+					Value:      clampRange(float64(startDelta), cueTimingMinMS, cueTimingMaxMS),
+					Min:        cueTimingMinMS,
+					Max:        cueTimingMaxMS,
+					DefaultVal: 0,
+					HasDefault: true,
+					Bipolar:    true,
+					FormatValue: func(v float64) string {
+						snapped := int64(math.Round(v/float64(cueTimingStepMS))) * cueTimingStepMS
+						return fmt.Sprintf("%+dms", snapped)
+					},
+					OnCommit: func(v float64) {
+						snapped := int64(math.Round(v/float64(cueTimingStepMS))) * cueTimingStepMS
 						_ = a.ctrl.UpdateOverride(node.ID, func(o *authoring.NodeOverride) {
 							o.StartDeltaMs = &snapped
 						})
 					},
-				)
+				})
 			}
 
 			// Optional subtle diagnostics sheet if toggled from brand bar
@@ -451,237 +428,6 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				})
 			}
 		})
-}
-
-func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
-	tl := a.ctrl.Timeline
-	if tl == nil || tl.TotalFrames <= 0 {
-		return
-	}
-	nodes := a.ctrl.Nodes()
-	var clips, cues []studio.NodeSummary
-	for _, n := range nodes {
-		if n.Kind == string(renderir.ClipTitleCard) || n.Kind == string(renderir.ClipSegment) {
-			clips = append(clips, n)
-		} else {
-			cues = append(cues, n)
-		}
-	}
-
-	thumbs := make(map[string]*ui.Bitmap, len(clips))
-	for _, cl := range clips {
-		thumbs[cl.ID] = a.clipThumbBitmap(cl.ID, cl.Anchor)
-	}
-
-	playFrac := float32(a.ctrl.CurrentFrame) / float32(max(tl.TotalFrames-1, 1))
-	totalSec := float64(tl.DurationMs) / 1000.0
-
-	// Compact 98px unified filmstrip dock (16px radius, 10px 12px padding)
-	dock := ui.Box(c.Key("filmstrip-dock")).Height(98).FillWidth()
-
-	a.hoverCueID = ""
-	a.hoverClipID = ""
-	if px, py, ok := dock.PointerPosition(); ok {
-		pressed := dock.Pressed()
-		padX := float32(12)
-		innerW := max(a.lastTimelineW-padX*2, 1)
-
-		// Detect hover over Cue pearl dots (bottom band y >= 70)
-		if py >= 70 {
-			for _, cue := range cues {
-				cx := padX + (float32(cue.Anchor)/float32(max(tl.TotalFrames-1, 1)))*innerW
-				if math.Abs(float64(px-cx)) <= 12 {
-					a.hoverCueID = cue.ID
-					break
-				}
-			}
-		} else if py >= 22 && py < 70 {
-			// Detect hover over filmstrip clip cards (shows clip title implicitly on hover)
-			hoverF := int(math.Round(clampRange(float64(px-padX)/float64(innerW), 0, 1) * float64(tl.TotalFrames-1)))
-			for _, cl := range clips {
-				if hoverF >= cl.StartFrame && hoverF <= cl.EndFrame {
-					a.hoverClipID = cl.ID
-					break
-				}
-			}
-		}
-
-		if pressed {
-			if !a.scrubbingTrack && py >= 70 && a.hoverCueID != "" {
-				a.ctrl.SelectNode(a.hoverCueID)
-			} else if !a.scrubbingTrack && py >= 26 && py < 72 {
-				targetF := int(math.Round(clampRange(float64(px-padX)/float64(innerW), 0, 1) * float64(tl.TotalFrames-1)))
-				for _, cl := range clips {
-					if targetF >= cl.StartFrame && targetF <= cl.EndFrame {
-						a.ctrl.SelectNode(cl.ID)
-						break
-					}
-				}
-				a.scrubbingTrack = true
-			} else {
-				a.scrubbingTrack = true
-			}
-			if a.scrubbingTrack {
-				frac := clampRange(float64(px-padX)/float64(innerW), 0, 1)
-				a.ctrl.Seek(int(math.Round(frac * float64(tl.TotalFrames-1))))
-			}
-		} else {
-			a.scrubbingTrack = false
-		}
-		dock.Cursor(ui.CursorPointer)
-	} else if !dock.Pressed() {
-		a.scrubbingTrack = false
-	}
-
-	dock.Draw(func(p *ui.Painter, r ui.Rect) {
-		a.lastTimelineW = r.W
-		drawGlassIsland(p, r, radiusIsland)
-
-		padX := float32(12)
-		innerW := max(r.W-padX*2, 1)
-		x0 := r.X + padX
-
-		// 1. Minimalist tick-only ruler (zero explicit number clutter; time lives in Transport & Tooltip)
-		rulerY := r.Y + 10
-		stepSec := 2.0
-		if totalSec <= 4.0 {
-			stepSec = 1.0
-		}
-		minorCount := int(math.Ceil(totalSec * 2))
-		for i := 0; i <= minorCount; i++ {
-			sec := float64(i) * 0.5
-			if sec > totalSec+0.01 {
-				break
-			}
-			tx := x0 + float32(sec/max(totalSec, 0.1))*innerW
-			isMajor := math.Abs(math.Mod(sec, stepSec)) < 0.01
-			tickH := float32(4)
-			tickCol := ui.RGBA(28, 34, 48, 0.09)
-			if isMajor {
-				tickH = 8
-				tickCol = ui.RGBA(28, 34, 48, 0.17)
-			}
-			p.Line(tx, rulerY, tx, rulerY+tickH, 1, tickCol)
-		}
-
-		// 2. Compact 46px filmstrip clip cards (clean thumbnails; title appears ONLY when selected or hovered)
-		stripY := r.Y + 23
-		stripH := float32(46)
-		gap := float32(6)
-		for i, cl := range clips {
-			visStart := cl.StartFrame
-			visEnd := cl.EndFrame
-			if i > 0 && clips[i-1].EndFrame > cl.StartFrame {
-				visStart = (clips[i-1].EndFrame + cl.StartFrame) / 2
-			}
-			if i+1 < len(clips) && cl.EndFrame > clips[i+1].StartFrame {
-				visEnd = (cl.EndFrame + clips[i+1].StartFrame) / 2
-			}
-			sf := float32(visStart) / float32(max(tl.TotalFrames, 1))
-			ef := float32(visEnd) / float32(max(tl.TotalFrames, 1))
-			cx := x0 + sf*innerW
-			cw := max((ef-sf)*innerW-gap, 40)
-			if i == len(clips)-1 {
-				cw = max(x0+innerW-cx, 40)
-			}
-			card := ui.Rect{X: cx, Y: stripY, W: cw, H: stripH}
-
-			selected := cl.ID == a.ctrl.SelectedNodeID
-			if !selected && a.ctrl.SelectedNodeID != "" {
-				if sel, ok := a.ctrl.SelectedNode(); ok && sel.ParentID == cl.ID {
-					selected = true
-				}
-			}
-
-			if selected {
-				glow := ui.Rect{X: card.X - 2, Y: card.Y - 2, W: card.W + 4, H: card.H + 4}
-				p.Fill(glow, colIrisSoftGlow, radiusBrand+2)
-			}
-			p.Clip(card, radiusBrand, func() {
-				p.Fill(card, colGlassCard, radiusBrand)
-				if tb := thumbs[cl.ID]; tb != nil {
-					p.Image(tb, card, ui.Cover)
-					p.Fill(card, ui.RGBA(248, 247, 252, 0.58), radiusBrand)
-				}
-				// Implicit clip label: visible only when selected or hovered
-				if selected || a.hoverClipID == cl.ID {
-					clipWeight := 400
-					clipCol := colInkClipIdle
-					if selected {
-						clipWeight = 500
-						clipCol = colInkPrimary
-					}
-					p.RichText(card.X+9, card.Y+stripH-18, max(card.W-16, 20), ui.Span{
-						Text:   friendlyNodeName(cl.ID),
-						Size:   10.5,
-						Weight: clipWeight,
-						Color:  clipCol,
-						Font:   fontDisplay,
-					})
-				}
-			})
-			if selected {
-				p.Stroke(card, colIrisMid, radiusBrand, 1.6)
-			} else {
-				p.Stroke(card, colHairlineLight, radiusBrand, 1)
-			}
-		}
-
-		// 3. Compact 16px Cue pearl track (6px radius, 7px dots / 9px active) + Tooltip
-		cueTrack := ui.Rect{X: x0, Y: r.Y + 74, W: innerW, H: 16}
-		p.Fill(cueTrack, colGlassRecessed, radiusSegItem)
-		cueCenterY := cueTrack.Y + cueTrack.H/2
-		for _, cue := range cues {
-			cf := float32(cue.Anchor) / float32(max(tl.TotalFrames-1, 1))
-			dx := x0 + cf*innerW
-			isSel := cue.ID == a.ctrl.SelectedNodeID
-			tipID := "cue-" + cue.ID
-			dotDia := float32(7.0)
-			if isSel {
-				dotDia = 9.0
-				p.Fill(ui.Rect{X: dx - 7.5, Y: cueCenterY - 7.5, W: 15, H: 15}, colIrisSoftGlow, 7.5)
-				p.Fill(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colIrisDeep, dotDia/2)
-				p.Stroke(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colGlassSolid, dotDia/2, 1.1)
-			} else {
-				p.Fill(ui.Rect{X: dx - 5.5, Y: cueCenterY - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
-				p.Fill(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colGlassSolid, dotDia/2)
-				p.Stroke(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colIrisSoft, dotDia/2, 1.4)
-			}
-
-			if a.hoverCueID == cue.ID || a.isForcedTooltip(tipID) {
-				tipText := a.cueTooltipText(cue)
-				anchor := ui.Rect{X: dx - 6, Y: cueCenterY - 6, W: 12, H: 12}
-				a.registerTooltip(tipID, tipText, "", anchor, tipAbove)
-			}
-		}
-
-		// 4. Continuous slender Tier-3 Morandi Iris Playhead Needle + Tier-4 Deep Iris cap
-		phX := x0 + playFrac*innerW
-		capRect := ui.Rect{X: phX - 4.5, Y: r.Y + 2, W: 9, H: 12}
-		p.Shadow(capRect, radiusMicro, 0, 1.5, 5, 0, colIrisDeepGlow)
-		p.Fill(capRect, colIrisDeep, radiusMicro)
-		p.Stroke(capRect, colIrisSoft, radiusMicro, 0.8)
-		p.Line(phX, capRect.Y+capRect.H, phX, r.Y+r.H-3, 1.8, colIrisMid)
-	})
-}
-
-func (a *studioApp) cueTooltipText(cue studio.NodeSummary) string {
-	name := friendlyNodeName(cue.ID)
-	tc := a.ctrl.FormatTimecode(cue.Anchor)
-	if a.ctrl.Timeline != nil {
-		for i := range a.ctrl.Timeline.Clips {
-			seg := a.ctrl.Timeline.Clips[i].Segment
-			if seg == nil {
-				continue
-			}
-			for _, cam := range seg.CameraTrack {
-				if cam.ID == cue.ID {
-					return fmt.Sprintf("%s · %.2f× · %s", name, cam.Zoom, tc)
-				}
-			}
-		}
-	}
-	return fmt.Sprintf("%s · %s", name, tc)
 }
 
 func (a *studioApp) viewWelcome(c *ui.Context) {

@@ -224,24 +224,24 @@
 <main>
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · Kubai Icons 动态图标库升级对比</div>
-    <h2 class="sec-title">全界面图标升级为 Kubai Icons（左：改前手绘图标｜右：改后 Kubai 官方路径 + 悬停动效）</h2>
-    <p class="sec-desc">全界面 11 枚图标统一升级为 <strong>Kubai Icons</strong>（<code>github.com/kubai087/kubai-icons</code>，MIT License，optical stroke weight <code>"2"</code>，24×24 viewBox），由纯 Go SVG Path 解析器与 60fps 阻尼弹簧悬停动效引擎（<code>cmd/reel-studio/kubai_icons.go</code>）原生渲染，悬停/激活叠加轻柔雾丁香双色柔底，静止态 0 CPU 空转。</p>
+    <div class="sec-kicker">00 · Before vs After · 三大核心交互组件深度重构对比</div>
+    <h2 class="sec-title">滑块 × 播控 × 时间轴微交互重构（左：改前静态版｜右：改后弹性液态交互版）</h2>
+    <p class="sec-desc">三大核心交互模块已独立拆分为 <code>sliders.go</code>（中点双极填充 + `±3.5%` 磁吸基准刻度 + 弹簧轨高/圆柄 + 双击归零）、<code>transport.go</code>（磁性滑动悬停底 + 时间码按住左右微拖 Scrub 6px/帧）、<code>timeline.go</code>（弹性跟手播放针 + 顶部深紫墨时间码浮标 + 左下角磨砂微胶囊片段标 + 可直接拖拽调时的 Cue 珍珠点），全程锁满 60fps、静止 0 CPU 空转。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：顶栏 image / layout-grid / upload、播控 skip-back / play / skip-forward / volume-2 / focus、检查器 rotate-ccw 悬停旋转中帧</div>
+          <div class="screen-note">重点看：右侧「时间微调」中点双极基准刻度（零左半填充）、左下角磨砂白「Share」微胶囊、播放针 `00:03.67` 跟随浮标与 11px Cue 珍珠悬停光环</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前手绘矢量图标</span>
+            <span class="cmp-badge before">BEFORE · 改前静态组件版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
               <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · Kubai Icons 动态图标版</span>
+            <span class="cmp-badge after">AFTER · 弹性液态微交互版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
               <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
             </div>
@@ -251,20 +251,20 @@
 
       <div class="compare-pair">
         <div class="screen-head">
-          <div class="screen-name">欢迎画廊页对比</div>
-          <div class="screen-note">重点看：欢迎页徽章升级为 Kubai 官方 <code>focus</code> 图标（悬停带内外双层弹簧缩放动效），与 Linear 精工紫按钮浑然一体</div>
+          <div class="screen-name">默认主界面（Today）对比</div>
+          <div class="screen-note">重点看：「画面缩放」默认 1.00× 磁吸基准刻度、「时间微调」中点 0ms 基准锚点、底部「Today」磨砂微胶囊片段标</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前手绘取景框</span>
-            <div class="screen-img-wrap" onclick="openLightbox('./shots/before/04-iris-welcome.png')">
-              <img src="./shots/before/04-iris-welcome.png" alt="改前 欢迎页" />
+            <span class="cmp-badge before">BEFORE · 改前静态组件版</span>
+            <div class="screen-img-wrap" onclick="openLightbox('./shots/before/01-iris-default.png')">
+              <img src="./shots/before/01-iris-default.png" alt="改前 默认态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · Kubai Icons 动态图标版</span>
-            <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
-              <img src="./shots/04-iris-welcome.png" alt="改后 欢迎页" />
+            <span class="cmp-badge after">AFTER · 弹性液态微交互版</span>
+            <div class="screen-img-wrap" onclick="openLightbox('./shots/01-iris-default.png')">
+              <img src="./shots/01-iris-default.png" alt="改后 默认态" />
             </div>
           </div>
         </div>

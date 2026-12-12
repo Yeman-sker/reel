@@ -33,6 +33,8 @@ type studioApp struct {
 	clipThumbRevs  map[string]uint64
 	sliders        map[string]*sliderDragState
 	segments       map[string]*segmentedControlState
+	transport      *transportState
+	timeline       *timelineState
 	lastDstRect    renderir.Rect
 	lastGuideRect  renderir.Rect
 	lastTimelineW  float32
@@ -58,6 +60,8 @@ func newStudioApp(projectPath string) (*studioApp, error) {
 		clipThumbRevs: make(map[string]uint64),
 		sliders:       make(map[string]*sliderDragState),
 		segments:      make(map[string]*segmentedControlState),
+		transport:     newTransportState(),
+		timeline:      newTimelineState(),
 		animKick:      make(chan struct{}, 1),
 		iconAnims:     newKubaiAnimManager(),
 	}
@@ -252,7 +256,11 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 				continue
 			}
 			playing := a.ctrl != nil && a.ctrl.AdvancePlaybackFrame()
-			animating := (a.iconAnims != nil && a.iconAnims.HasActive()) || a.hasActiveSegments()
+			animating := (a.iconAnims != nil && a.iconAnims.HasActive()) ||
+				a.hasActiveSegments() ||
+				a.hasActiveSliders() ||
+				a.transport.hasActiveAnim() ||
+				a.timeline.hasActiveAnim()
 			if playing || animating {
 				a.win.Update(func() {})
 			}
@@ -328,12 +336,20 @@ func runVerifyShots(app *studioApp, outDir string) {
 	captureState := func(name string, mutate func()) {
 		done := make(chan struct{})
 		app.win.Update(func() {
+			app.mu.Lock()
+			clear(app.segments)
+			if app.timeline != nil {
+				app.timeline.playheadInit = false
+				app.timeline.forcedHoverCueID = ""
+				app.timeline.forcedPlayheadLive = false
+				app.timeline.playheadCapSpring.Snap(1.0)
+				app.timeline.playheadBadgeAlpha.Snap(0.0)
+				clear(app.timeline.cueSprings)
+			}
+			app.mu.Unlock()
 			if mutate != nil {
 				mutate()
 			}
-			app.mu.Lock()
-			clear(app.segments)
-			app.mu.Unlock()
 			close(done)
 		})
 		<-done
@@ -360,7 +376,7 @@ func runVerifyShots(app *studioApp, outDir string) {
 			app.ctrl.SelectNode("seg-today")
 		})
 
-		// 2. Selected cam-share-drawer with Kubai rotate-ccw mid-motion hover frame & Deep Iris optical L-brackets
+		// 2. Selected cam-share-drawer with Kubai rotate-ccw mid-motion hover, Cue hover halo & live playhead badge
 		captureState("02-iris-focus", func() {
 			app.forcedTooltips = nil
 			app.iconAnims.clearForcedProgress()
@@ -372,6 +388,10 @@ func runVerifyShots(app *studioApp, outDir string) {
 				ov.Zoom = &z
 			})
 			app.ctrl.SelectNode("cam-share-drawer")
+			if app.timeline != nil {
+				app.timeline.forcedHoverCueID = "cam-share-drawer"
+				app.timeline.forcedPlayheadLive = true
+			}
 		})
 
 		// 3. One-click Studio Dark video theme framed inside the compact Luminous Pearl × Iris shell

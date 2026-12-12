@@ -192,6 +192,10 @@ func (s *springState) SetTarget(target float64, now time.Time) {
 }
 
 func (s *springState) Step(dt float64) {
+	s.StepWith(dt, segSpringStiffness, segSpringDamping)
+}
+
+func (s *springState) StepWith(dt, stiffness, damping float64) {
 	if !s.active || dt <= 0 || math.IsNaN(dt) || math.IsInf(dt, 0) {
 		return
 	}
@@ -205,7 +209,7 @@ func (s *springState) Step(dt float64) {
 			h = segSpringMaxSubstep
 		}
 		// Semi-implicit Euler substepping for unconditional stability & crisp responsiveness.
-		acc := (segSpringStiffness*(s.target-s.pos) - segSpringDamping*s.vel) / segSpringMass
+		acc := (stiffness*(s.target-s.pos) - damping*s.vel) / segSpringMass
 		s.vel += acc * h
 		s.pos += s.vel * h
 		rem -= h
@@ -218,6 +222,10 @@ func (s *springState) Step(dt float64) {
 }
 
 func (s *springState) Advance(now time.Time) {
+	s.AdvanceWith(now, segSpringStiffness, segSpringDamping)
+}
+
+func (s *springState) AdvanceWith(now time.Time, stiffness, damping float64) {
 	if !s.active {
 		return
 	}
@@ -228,7 +236,7 @@ func (s *springState) Advance(now time.Time) {
 	dt := now.Sub(s.lastTick).Seconds()
 	s.lastTick = now
 	if dt > 0 {
-		s.Step(dt)
+		s.StepWith(dt, stiffness, damping)
 	}
 }
 
