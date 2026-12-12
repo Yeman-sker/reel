@@ -107,21 +107,15 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 				})
 			}
 
-			// Ghost Icon Buttons (26x26px) + Primary CTA Export Icon (26x26px)
+			// Ghost Icon Buttons (26x26px) + Primary CTA Export Icon (26x26px) — Kubai Icons
 			outBase := filepath.Dir(a.ctrl.ProjectPath)
-			stillBtn := a.ghostToggleIconBtn(c.Key("top-still"), 26, radiusIconBtn, "top-still", "导出封面 · Still", "", tipBelow, false,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					drawIconStill(p, insetRectToSize(r, 13.5), col)
-				})
+			stillBtn := a.ghostToggleIconBtn(c.Key("top-still"), 26, radiusIconBtn, 16, "image", "top-still", "导出封面 · Still", "", tipBelow, false)
 			if stillBtn.Clicked() {
 				dst := filepath.Join(outBase, fmt.Sprintf("still-f%d.png", a.ctrl.CurrentFrame))
 				_ = a.ctrl.ExportStill(context.Background(), dst)
 			}
 
-			sheetBtn := a.ghostToggleIconBtn(c.Key("top-sheet"), 26, radiusIconBtn, "top-sheet", "审片网格 · Preview Sheet", "", tipBelow, false,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					drawIconGrid(p, insetRectToSize(r, 13.5), col)
-				})
+			sheetBtn := a.ghostToggleIconBtn(c.Key("top-sheet"), 26, radiusIconBtn, 16, "layout-grid", "top-sheet", "审片网格 · Preview Sheet", "", tipBelow, false)
 			if sheetBtn.Clicked() {
 				dst := filepath.Join(outBase, "preview-sheet.png")
 				_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
@@ -132,7 +126,12 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 			expPressed := expBtn.Pressed()
 			expBtn.Draw(func(p *ui.Painter, r ui.Rect) {
 				drawPrimaryCTAButton(p, r, radiusIconBtn, expHovered, expPressed)
-				drawIconExport(p, insetRectToSize(r, 13.5), colGlassSolid)
+				expBox := r
+				if expPressed {
+					expBox.Y += 0.5
+				}
+				progress := a.iconAnims.Progress("top-export", "upload", expHovered)
+				drawKubaiIcon(p, "upload", centerSquareRect(expBox, 16), colGlassSolid, progress, false)
 				if expHovered || a.isForcedTooltip("top-export") {
 					a.registerTooltip("top-export", "导出视频 · MP4 1080p60", "", r, tipBelow)
 				}
@@ -280,29 +279,19 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 			drawGlassIsland(p, r, radiusTransport)
 		}).
 		Children(func() {
-			if a.ghostToggleIconBtn(c.Key("tr-prev"), 24, radiusControl, "tr-prev", "上一帧", "←", tipAbove, false,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					drawIconStepPrev(p, insetRectToSize(r, 12.5), col)
-				}).Clicked() {
+			if a.ghostToggleIconBtn(c.Key("tr-prev"), 24, radiusControl, 15, "skip-back", "tr-prev", "上一帧", "←", tipAbove, false).Clicked() {
 				a.ctrl.Step(-1)
 			}
 
-			if a.ghostToggleIconBtn(c.Key("tr-play"), 24, radiusControl, "tr-play", "播放 / 暂停", "Space", tipAbove, a.ctrl.Playing,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					ir := insetRectToSize(r, 12.5)
-					if a.ctrl.Playing {
-						drawIconPause(p, ir, col)
-					} else {
-						drawIconPlay(p, ir, col)
-					}
-				}).Clicked() {
+			playIcon := "play"
+			if a.ctrl.Playing {
+				playIcon = "pause"
+			}
+			if a.ghostToggleIconBtn(c.Key("tr-play"), 24, radiusControl, 15, playIcon, "tr-play", "播放 / 暂停", "Space", tipAbove, a.ctrl.Playing).Clicked() {
 				a.ctrl.TogglePlay()
 			}
 
-			if a.ghostToggleIconBtn(c.Key("tr-next"), 24, radiusControl, "tr-next", "下一帧", "→", tipAbove, false,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					drawIconStepNext(p, insetRectToSize(r, 12.5), col)
-				}).Clicked() {
+			if a.ghostToggleIconBtn(c.Key("tr-next"), 24, radiusControl, 15, "skip-forward", "tr-next", "下一帧", "→", tipAbove, false).Clicked() {
 				a.ctrl.Step(1)
 			}
 
@@ -314,20 +303,16 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 			ui.Box(c).Size(1, 14).Background(colHairlineLight)
 
 			muteTip := "静音"
+			volIcon := "volume-2"
 			if a.ctrl.Muted {
 				muteTip = "开启声音"
+				volIcon = "volume-x"
 			}
-			if a.ghostToggleIconBtn(c.Key("tr-mute"), 24, radiusControl, "tr-mute", muteTip, "M", tipAbove, a.ctrl.Muted,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					drawIconVolume(p, insetRectToSize(r, 12.5), a.ctrl.Muted, col)
-				}).Clicked() {
+			if a.ghostToggleIconBtn(c.Key("tr-mute"), 24, radiusControl, 15, volIcon, "tr-mute", muteTip, "M", tipAbove, a.ctrl.Muted).Clicked() {
 				a.ctrl.ToggleMute()
 			}
 
-			if a.ghostToggleIconBtn(c.Key("tr-guide"), 24, radiusControl, "tr-guide", "聚焦参考框", "", tipAbove, a.ctrl.ShowFocusOverlay,
-				func(p *ui.Painter, r ui.Rect, col ui.Color) {
-					drawIconViewfinder(p, insetRectToSize(r, 12.5), a.ctrl.ShowFocusOverlay, col)
-				}).Clicked() {
+			if a.ghostToggleIconBtn(c.Key("tr-guide"), 24, radiusControl, 15, "focus", "tr-guide", "聚焦参考框", "", tipAbove, a.ctrl.ShowFocusOverlay).Clicked() {
 				a.ctrl.ShowFocusOverlay = !a.ctrl.ShowFocusOverlay
 			}
 		})
@@ -355,10 +340,7 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 				ui.Text(c, headerTitle).Font(fontDisplay).FontSize(14).FontWeight(600).LetterSpacing(-0.2).TextColor(colInkPrimary).SingleLine()
 				ui.Spacer(c)
 				if hasOv {
-					if a.softUtilityIconBtn(c.Key("btn-reset"), 24, radiusControl, "btn-reset", "重置当前节点微调",
-						func(p *ui.Painter, r ui.Rect, col ui.Color) {
-							drawIconReset(p, insetRectToSize(r, 12.5), col)
-						}).Clicked() {
+					if a.softUtilityIconBtn(c.Key("btn-reset"), 24, radiusControl, 15, "rotate-ccw", "btn-reset", "重置当前节点微调").Clicked() {
 						_ = a.ctrl.ResetOverride(node.ID)
 					}
 				}
@@ -705,14 +687,14 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 				drawGlassIsland(p, r, radiusIsland)
 			}).
 			Children(func() {
-				// Compact Pearl & Deep Iris viewfinder emblem (9px radius)
-				ui.Box(c).Size(54, 42).Draw(func(p *ui.Painter, r ui.Rect) {
+				// Compact Pearl & Deep Iris Kubai "focus" emblem (9px radius) with hover spring motion
+				badge := ui.Box(c.Key("welcome-badge")).Size(52, 42)
+				badgeHovered := badge.Hovered()
+				badge.Draw(func(p *ui.Painter, r ui.Rect) {
 					p.Fill(r, colGlassSolid, radiusBrand)
 					p.Stroke(r, colIrisSoft, radiusBrand, 1)
-					inner := ui.Rect{X: r.X + 11, Y: r.Y + 9, W: r.W - 22, H: r.H - 18}
-					drawCornerBracketsRounded(p, inner, 8, 2.0, 2.5, colIrisDeep)
-					p.Fill(ui.Rect{X: r.X + r.W/2 - 5.5, Y: r.Y + r.H/2 - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
-					p.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y + r.H/2 - 3, W: 6, H: 6}, colIrisRoyal, 3)
+					progress := a.iconAnims.Progress("welcome-badge", "focus", badgeHovered)
+					drawKubaiIcon(p, "focus", centerSquareRect(r, 26), colIrisCTA, progress, true)
 				})
 
 				ui.Text(c, "Reel Studio").Font(fontDisplay).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(colInkPrimary).SingleLine()
@@ -747,18 +729,6 @@ func (a *studioApp) viewWelcome(c *ui.Context) {
 				}
 			})
 	})
-}
-
-// insetRectToSize centers a square box of size px inside r so vector icons render at exact target size.
-func insetRectToSize(r ui.Rect, iconPx float32) ui.Rect {
-	// Existing drawIcon* helpers scale by ~0.68 * min(W,H), so box = iconPx / 0.68 gives crisp visual size.
-	box := iconPx / 0.68
-	return ui.Rect{
-		X: r.X + (r.W-box)*0.5,
-		Y: r.Y + (r.H-box)*0.5,
-		W: box,
-		H: box,
-	}
 }
 
 func drawPearlCornerGrips(p *ui.Painter, r ui.Rect, hovered, active studio.FocusHandle) {

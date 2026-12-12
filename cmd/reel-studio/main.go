@@ -44,6 +44,7 @@ type studioApp struct {
 
 	frameTooltips  []tooltipItem
 	forcedTooltips []string
+	iconAnims      *kubaiAnimManager
 }
 
 func newStudioApp(projectPath string) (*studioApp, error) {
@@ -51,6 +52,7 @@ func newStudioApp(projectPath string) (*studioApp, error) {
 		cachedFrm:  -1,
 		clipThumbs: make(map[string]*ui.Bitmap),
 		sliders:    make(map[string]*sliderDragState),
+		iconAnims:  newKubaiAnimManager(),
 	}
 	if projectPath != "" {
 		if err := app.loadProject(projectPath); err != nil {
@@ -169,7 +171,12 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if a.ctrl != nil && a.ctrl.AdvancePlaybackFrame() && a.win != nil {
+			if a.win == nil {
+				continue
+			}
+			playing := a.ctrl != nil && a.ctrl.AdvancePlaybackFrame()
+			animating := a.iconAnims != nil && a.iconAnims.HasActive()
+			if playing || animating {
 				a.win.Update(func() {})
 			}
 		}
@@ -266,14 +273,17 @@ func runVerifyShots(app *studioApp, outDir string) {
 		// 1. Default loaded Halcyon project (compact precision layout)
 		captureState("01-iris-default", func() {
 			app.forcedTooltips = nil
+			app.iconAnims.clearForcedProgress()
 			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("seg-today")
 		})
 
-		// 2. Selected cam-share-drawer with compact icon Reset button & Deep Iris optical L-brackets
+		// 2. Selected cam-share-drawer with Kubai rotate-ccw mid-motion hover frame & Deep Iris optical L-brackets
 		captureState("02-iris-focus", func() {
 			app.forcedTooltips = nil
+			app.iconAnims.clearForcedProgress()
+			app.iconAnims.setForcedProgress("btn-reset", 0.22)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			_ = app.ctrl.UpdateOverride("cam-share-drawer", func(ov *authoring.NodeOverride) {
@@ -286,12 +296,14 @@ func runVerifyShots(app *studioApp, outDir string) {
 		// 3. One-click Studio Dark video theme framed inside the compact Luminous Pearl × Iris shell
 		captureState("03-iris-dark-video", func() {
 			app.forcedTooltips = nil
+			app.iconAnims.clearForcedProgress()
 			_ = app.ctrl.SetTheme(theme.StudioID)
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 
 		// 5. Real hover Tooltip showcase (Export icon below + Play Space keycap above + Cue pearl dot above)
 		captureState("05-iris-tooltip", func() {
+			app.iconAnims.clearForcedProgress()
 			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
@@ -302,6 +314,7 @@ func runVerifyShots(app *studioApp, outDir string) {
 	// 4. Compact Luminous Pearl × Iris welcome gallery screen (no project loaded)
 	captureState("04-iris-welcome", func() {
 		app.forcedTooltips = nil
+		app.iconAnims.clearForcedProgress()
 		app.mu.Lock()
 		old := app.ctrl
 		app.ctrl = nil

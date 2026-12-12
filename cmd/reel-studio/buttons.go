@@ -60,15 +60,25 @@ func drawPrimaryCTAButton(p *ui.Painter, r ui.Rect, rad float32, hovered, presse
 	p.Stroke(box, border, rad, 1.0)
 }
 
+// centerSquareRect centers a size×size viewBox inside r for crisp 24×24 Kubai icons.
+func centerSquareRect(r ui.Rect, size float32) ui.Rect {
+	return ui.Rect{
+		X: r.X + (r.W-size)*0.5,
+		Y: r.Y + (r.H-size)*0.5,
+		W: size,
+		H: size,
+	}
+}
+
 // 2. Ghost / Toggle Icon Button (Topbar Still/Grid 26x26 & Transport 5 buttons 24x24)
 // Transparent frameless idle -> Mist Lilac glass on hover -> persistent tinted rim when toggled on.
 func (a *studioApp) ghostToggleIconBtn(
 	c *ui.Context,
-	size, rad float32,
+	size, rad, iconSize float32,
+	iconName string,
 	tipID, tipText, tipKey string,
 	placement tooltipPlacement,
 	active bool,
-	drawIcon func(p *ui.Painter, r ui.Rect, iconCol ui.Color),
 ) ui.Element {
 	el := ui.Box(c).Size(size, size).Cursor(ui.CursorPointer)
 	hovered := el.Hovered()
@@ -96,7 +106,8 @@ func (a *studioApp) ghostToggleIconBtn(
 			p.Stroke(box, colBtnGhostHoverBd, rad, 1.0)
 			iconCol = colIrisCTA
 		}
-		drawIcon(p, box, iconCol)
+		progress := a.iconAnims.Progress(tipID, iconName, hovered)
+		drawKubaiIcon(p, iconName, centerSquareRect(box, iconSize), iconCol, progress, hovered || active)
 		if hovered || a.isForcedTooltip(tipID) {
 			a.registerTooltip(tipID, tipText, tipKey, r, placement)
 		}
@@ -106,9 +117,9 @@ func (a *studioApp) ghostToggleIconBtn(
 // 3. Soft Tinted Utility Button (Inspector 24x24 Reset icon button)
 func (a *studioApp) softUtilityIconBtn(
 	c *ui.Context,
-	size, rad float32,
+	size, rad, iconSize float32,
+	iconName string,
 	tipID, tipText string,
-	drawIcon func(p *ui.Painter, r ui.Rect, iconCol ui.Color),
 ) ui.Element {
 	el := ui.Box(c).Size(size, size).Cursor(ui.CursorPointer)
 	hovered := el.Hovered()
@@ -128,7 +139,8 @@ func (a *studioApp) softUtilityIconBtn(
 		}
 		p.Fill(box, bg, rad)
 		p.Stroke(box, bd, rad, 1.0)
-		drawIcon(p, box, iconCol)
+		progress := a.iconAnims.Progress(tipID, iconName, hovered)
+		drawKubaiIcon(p, iconName, centerSquareRect(box, iconSize), iconCol, progress, hovered)
 		if hovered || a.isForcedTooltip(tipID) {
 			a.registerTooltip(tipID, tipText, "", r, tipBelow)
 		}

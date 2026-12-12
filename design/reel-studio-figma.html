@@ -224,24 +224,24 @@
 <main>
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
-    <div class="sec-kicker">00 · Before vs After · 方案 A 液态精工按钮体系对比</div>
-    <h2 class="sec-title">5 类按钮组件统一重构（左：改前零散绘制版｜右：改后液态精工规范版）</h2>
-    <p class="sec-desc">全界面 5 类按钮已统一收口至 <code>cmd/reel-studio/buttons.go</code>：Primary CTA（Linear `#5B55B4` + 顶部内高光）、Ghost/Toggle 图标钮（常态透明无框、激活 `#EFEAF9` + 细边）、Soft Tinted 重置钮、Recessed 凹槽分段器（顶部 1px 内凹阴影 + 浮起白卡）、可交互 `● Halcyon` 项目胶囊（点击切换工程）与可点击 `00:03.67 ↔ f220/360` 时间码胶囊。</p>
+    <div class="sec-kicker">00 · Before vs After · Kubai Icons 动态图标库升级对比</div>
+    <h2 class="sec-title">全界面图标升级为 Kubai Icons（左：改前手绘图标｜右：改后 Kubai 官方路径 + 悬停动效）</h2>
+    <p class="sec-desc">全界面 11 枚图标统一升级为 <strong>Kubai Icons</strong>（<code>github.com/kubai087/kubai-icons</code>，MIT License，optical stroke weight <code>"2"</code>，24×24 viewBox），由纯 Go SVG Path 解析器与 60fps 阻尼弹簧悬停动效引擎（<code>cmd/reel-studio/kubai_icons.go</code>）原生渲染，悬停/激活叠加轻柔雾丁香双色柔底，静止态 0 CPU 空转。</p>
     <div class="compare-list">
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">聚焦精修态（Share Drawer）对比</div>
-          <div class="screen-note">重点看：顶栏透明 Ghost 图标、绿色柔光环项目胶囊、凹槽分段器内凹顶影、播控聚焦开关激活态、雾丁香重置钮</div>
+          <div class="screen-note">重点看：顶栏 image / layout-grid / upload、播控 skip-back / play / skip-forward / volume-2 / focus、检查器 rotate-ccw 悬停旋转中帧</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前零散按钮版</span>
+            <span class="cmp-badge before">BEFORE · 改前手绘矢量图标</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/02-iris-focus.png')">
               <img src="./shots/before/02-iris-focus.png" alt="改前 聚焦态" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 液态精工统一按钮版</span>
+            <span class="cmp-badge after">AFTER · Kubai Icons 动态图标版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/02-iris-focus.png')">
               <img src="./shots/02-iris-focus.png" alt="改后 聚焦态" />
             </div>
@@ -252,17 +252,17 @@
       <div class="compare-pair">
         <div class="screen-head">
           <div class="screen-name">欢迎画廊页对比</div>
-          <div class="screen-note">重点看：Primary CTA「打开项目」统一走 <code>drawPrimaryCTAButton</code>（Linear `#5B55B4` + `#4A449E` 1px 实边 + 顶部冷白高光 + 克制微影）</div>
+          <div class="screen-note">重点看：欢迎页徽章升级为 Kubai 官方 <code>focus</code> 图标（悬停带内外双层弹簧缩放动效），与 Linear 精工紫按钮浑然一体</div>
         </div>
         <div class="compare-grid">
           <div class="cmp-col">
-            <span class="cmp-badge before">BEFORE · 改前零散按钮版</span>
+            <span class="cmp-badge before">BEFORE · 改前手绘取景框</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/before/04-iris-welcome.png')">
               <img src="./shots/before/04-iris-welcome.png" alt="改前 欢迎页" />
             </div>
           </div>
           <div class="cmp-col">
-            <span class="cmp-badge after">AFTER · 液态精工统一按钮版</span>
+            <span class="cmp-badge after">AFTER · Kubai Icons 动态图标版</span>
             <div class="screen-img-wrap" onclick="openLightbox('./shots/04-iris-welcome.png')">
               <img src="./shots/04-iris-welcome.png" alt="改后 欢迎页" />
             </div>
@@ -429,6 +429,11 @@
           <h4>5. Interactive 项目与时间码胶囊</h4>
           <p>顶栏 `● Halcyon` 带绿点柔光环，点击唤起原生文件选择器切换项目；播控 `00:03.67` 可点击实时切换 `f220 / 360` 帧号，悬停浮现雾丁香细边与 Tooltip。</p>
           <div class="mono-meta">projectPillBtn / timecodePillBtn</div>
+        </div>
+        <div class="surface-tile">
+          <h4>6. Kubai Icons 动态图标体系（MIT）</h4>
+          <p>内嵌 11 枚官方 <code>icons-line</code>（weight 2）JSON：<code>image</code>、<code>layout-grid</code>、<code>upload</code>、<code>rotate-ccw</code>、<code>skip-back</code>、<code>play</code>、<code>pause</code>、<code>skip-forward</code>、<code>volume-2</code>、<code>volume-x</code>、<code>focus</code>。悬停按需 60fps 阻尼弹簧动效 + 雾丁香双色柔底。</p>
+          <div class="mono-meta">kubai_icons.go · 0 CPU idle</div>
         </div>
       </div>
     </div>
