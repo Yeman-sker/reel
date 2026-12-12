@@ -402,11 +402,23 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 					}
 					p.Fill(card, ui.RGBA(248, 247, 252, veilAlpha), radiusBrand)
 				}
-				// Bottom-left frosted micro-pill label (visible on selected or hover)
+				// Bottom-left frosted micro-pill label (visible on selected or hover, optically 1:1 centered)
 				if selected || hoveredClip {
 					label := friendlyNodeName(cl.ID)
-					pillW := min(max(estimateClipLabelWidth(label, 10)+14, 34), card.W-12)
-					pillH := float32(17)
+					w := 400
+					if selected {
+						w = 500
+					}
+					span := ui.Span{
+						Text:   label,
+						Size:   10,
+						Weight: w,
+						Color:  colInkPrimary,
+						Font:   fontDisplay,
+					}
+					tw, th := p.MeasureText(max(card.W-20, 20), span)
+					pillW := min(max(tw+12, 32), card.W-12)
+					pillH := float32(18)
 					pillRect := ui.Rect{
 						X: card.X + 6,
 						Y: card.Y + stripH - pillH - 5,
@@ -415,17 +427,9 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 					}
 					p.Fill(pillRect, colClipPillBg, 5)
 					p.Stroke(pillRect, colClipPillBorder, 5, 0.8)
-					w := 400
-					if selected {
-						w = 500
-					}
-					p.RichText(pillRect.X+7, pillRect.Y+2.5, pillRect.W-10, ui.Span{
-						Text:   label,
-						Size:   10,
-						Weight: w,
-						Color:  colInkPrimary,
-						Font:   fontDisplay,
-					})
+					tx := pillRect.X + (pillRect.W-tw)*0.5
+					ty := pillRect.Y + (pillRect.H-th)*0.5 - 1.5
+					p.RichText(tx, ty, tw+2, span)
 				}
 			})
 			if selected {
@@ -437,51 +441,8 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 			}
 		}
 
-		// 3. Compact 16px Cue pearl track (draggable spring pearl dots 7px -> 11px + lavender halo)
+		// 3. Elastic Playhead Needle (stops cleanly above Cue track so it never slices through Cue pearl dots)
 		cueTrack := ui.Rect{X: x0, Y: r.Y + 74, W: innerW, H: 16}
-		p.Fill(cueTrack, colGlassRecessed, radiusSegItem)
-		cueCenterY := cueTrack.Y + cueTrack.H/2
-		for _, cue := range cues {
-			anchorFrame := cue.Anchor
-			if st.draggingCueID == cue.ID && st.dragCueMoved && tl.DurationMs > 0 {
-				deltaDeltaMs := st.dragCuePreviewDeltaMs - st.dragCueBaseDeltaMs
-				deltaFrames := int(math.Round(float64(deltaDeltaMs) / float64(tl.DurationMs) * float64(max(tl.TotalFrames-1, 1))))
-				anchorFrame = int(clampRange(float64(st.dragCueStartAnchor+deltaFrames), 0, float64(max(tl.TotalFrames-1, 1))))
-			}
-			cf := float32(anchorFrame) / float32(max(tl.TotalFrames-1, 1))
-			dx := x0 + cf*innerW
-			isSel := cue.ID == a.ctrl.SelectedNodeID
-			isHot := a.hoverCueID == cue.ID || st.draggingCueID == cue.ID || st.forcedHoverCueID == cue.ID
-			tipID := "cue-" + cue.ID
-			dotDia := cueDias[cue.ID]
-			if dotDia <= 0 {
-				dotDia = 7.0
-			}
-
-			if isHot {
-				haloR := dotDia*0.5 + 4.5
-				p.Fill(ui.Rect{X: dx - haloR, Y: cueCenterY - haloR, W: haloR * 2, H: haloR * 2}, colCueHoverHalo, haloR)
-			}
-			if isSel || isHot {
-				p.Fill(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colIrisDeep, dotDia/2)
-				p.Stroke(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colGlassSolid, dotDia/2, 1.2)
-			} else {
-				p.Fill(ui.Rect{X: dx - 5.5, Y: cueCenterY - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
-				p.Fill(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colGlassSolid, dotDia/2)
-				p.Stroke(ui.Rect{X: dx - dotDia/2, Y: cueCenterY - dotDia/2, W: dotDia, H: dotDia}, colIrisSoft, dotDia/2, 1.4)
-			}
-
-			if isHot || a.isForcedTooltip(tipID) {
-				tipText := a.cueTooltipTextAt(cue, anchorFrame)
-				if st.draggingCueID == cue.ID && st.dragCueMoved {
-					tipText = fmt.Sprintf("%s · %+dms", tipText, st.dragCuePreviewDeltaMs)
-				}
-				anchor := ui.Rect{X: dx - 6, Y: cueCenterY - 6, W: 12, H: 12}
-				a.registerTooltip(tipID, tipText, "", anchor, tipAbove)
-			}
-		}
-
-		// 4. Elastic Playhead Needle + Spring-Scaled Cap + Live Dark-Plum Timecode Badge
 		phX := x0 + playFrac*innerW
 		capW := 9.0 * capScale
 		capH := 12.0 * (1.0 + (capScale-1.0)*0.6)
@@ -489,11 +450,20 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 		p.Shadow(capRect, radiusMicro, 0, 1.5, 5, 0, colIrisDeepGlow)
 		p.Fill(capRect, colIrisDeep, radiusMicro)
 		p.Stroke(capRect, colIrisSoft, radiusMicro, 0.8)
-		p.Line(phX, capRect.Y+capRect.H, phX, r.Y+r.H-3, 1.8, colIrisMid)
+		p.Line(phX, capRect.Y+capRect.H, phX, cueTrack.Y-2, 1.8, colIrisMid)
 
 		if badgeAlpha > 0.02 {
 			tc := a.ctrl.FormatTimecode(a.ctrl.CurrentFrame)
-			bw := float32(68)
+			tcSpan := ui.Span{
+				Text:     tc,
+				Size:     10,
+				Weight:   500,
+				Color:    ui.RGBA(255, 255, 255, badgeAlpha),
+				Font:     fontMono,
+				Features: "tnum",
+			}
+			tw, th := p.MeasureText(120, tcSpan)
+			bw := tw + 16
 			bh := float32(20)
 			bx := phX - bw*0.5
 			if bx < r.X+4 {
@@ -507,13 +477,94 @@ func (a *studioApp) viewFilmstripTimeline(c *ui.Context) {
 			p.Shadow(badgeRect, 6, 0, 4, 12, 0, ui.RGBA(20, 16, 32, 0.20*badgeAlpha))
 			p.Fill(badgeRect, colTooltipBg.Alpha(0.94*badgeAlpha), 6)
 			p.Stroke(badgeRect, colTooltipRim.Alpha(0.16*badgeAlpha), 6, 0.6)
-			p.RichText(badgeRect.X+9, badgeRect.Y+3.5, bw-10, ui.Span{
-				Text:   tc,
-				Size:   10,
-				Weight: 500,
-				Color:  ui.RGBA(255, 255, 255, badgeAlpha),
-				Font:   fontMono,
+			p.RichText(badgeRect.X+(bw-tw)*0.5, badgeRect.Y+(bh-th)*0.5-1.25, tw+2, tcSpan)
+		}
+
+		// 4. Compact 16px Cue pearl track (drawn cleanly above needle; deduplicated within 10px so no overlapping double-dots)
+		p.Fill(cueTrack, colGlassRecessed, radiusSegItem)
+		cueCenterY := cueTrack.Y + cueTrack.H/2
+
+		type cueRenderItem struct {
+			cue         studio.NodeSummary
+			anchorFrame int
+			dx          float32
+			isSel       bool
+			isHot       bool
+			dotDia      float32
+		}
+		var items []cueRenderItem
+		for _, cue := range cues {
+			anchorFrame := cue.Anchor
+			if st.draggingCueID == cue.ID && st.dragCueMoved && tl.DurationMs > 0 {
+				deltaDeltaMs := st.dragCuePreviewDeltaMs - st.dragCueBaseDeltaMs
+				deltaFrames := int(math.Round(float64(deltaDeltaMs) / float64(tl.DurationMs) * float64(max(tl.TotalFrames-1, 1))))
+				anchorFrame = int(clampRange(float64(st.dragCueStartAnchor+deltaFrames), 0, float64(max(tl.TotalFrames-1, 1))))
+			}
+			cf := float32(anchorFrame) / float32(max(tl.TotalFrames-1, 1))
+			dx := x0 + cf*innerW
+			isSel := cue.ID == a.ctrl.SelectedNodeID
+			isHot := a.hoverCueID == cue.ID || st.draggingCueID == cue.ID || st.forcedHoverCueID == cue.ID
+			dotDia := cueDias[cue.ID]
+			if dotDia <= 0 {
+				dotDia = 7.0
+			}
+			items = append(items, cueRenderItem{
+				cue:         cue,
+				anchorFrame: anchorFrame,
+				dx:          dx,
+				isSel:       isSel,
+				isHot:       isHot,
+				dotDia:      dotDia,
 			})
+		}
+
+		// Draw unselected dots first (skipping any that sit within 10px of a selected/hot dot or earlier dot),
+		// then draw selected/hot dots cleanly on top.
+		var drawnX []float32
+		for _, it := range items {
+			if it.isSel || it.isHot {
+				drawnX = append(drawnX, it.dx)
+			}
+		}
+		for _, it := range items {
+			if it.isSel || it.isHot {
+				continue
+			}
+			tooClose := false
+			for _, ox := range drawnX {
+				if math.Abs(float64(it.dx-ox)) < 10.0 {
+					tooClose = true
+					break
+				}
+			}
+			if tooClose {
+				continue
+			}
+			drawnX = append(drawnX, it.dx)
+			p.Fill(ui.Rect{X: it.dx - 5.5, Y: cueCenterY - 5.5, W: 11, H: 11}, colIrisSoftGlow, 5.5)
+			p.Fill(ui.Rect{X: it.dx - it.dotDia/2, Y: cueCenterY - it.dotDia/2, W: it.dotDia, H: it.dotDia}, colGlassSolid, it.dotDia/2)
+			p.Stroke(ui.Rect{X: it.dx - it.dotDia/2, Y: cueCenterY - it.dotDia/2, W: it.dotDia, H: it.dotDia}, colIrisSoft, it.dotDia/2, 1.4)
+		}
+		for _, it := range items {
+			if !it.isSel && !it.isHot {
+				continue
+			}
+			if it.isHot {
+				haloR := it.dotDia*0.5 + 4.5
+				p.Fill(ui.Rect{X: it.dx - haloR, Y: cueCenterY - haloR, W: haloR * 2, H: haloR * 2}, colCueHoverHalo, haloR)
+			}
+			p.Fill(ui.Rect{X: it.dx - it.dotDia/2, Y: cueCenterY - it.dotDia/2, W: it.dotDia, H: it.dotDia}, colIrisDeep, it.dotDia/2)
+			p.Stroke(ui.Rect{X: it.dx - it.dotDia/2, Y: cueCenterY - it.dotDia/2, W: it.dotDia, H: it.dotDia}, colGlassSolid, it.dotDia/2, 1.2)
+
+			tipID := "cue-" + it.cue.ID
+			if it.isHot || a.isForcedTooltip(tipID) {
+				tipText := a.cueTooltipTextAt(it.cue, it.anchorFrame)
+				if st.draggingCueID == it.cue.ID && st.dragCueMoved {
+					tipText = fmt.Sprintf("%s · %+dms", tipText, st.dragCuePreviewDeltaMs)
+				}
+				anchor := ui.Rect{X: it.dx - 6, Y: cueCenterY - 6, W: 12, H: 12}
+				a.registerTooltip(tipID, tipText, "", anchor, tipAbove)
+			}
 		}
 	})
 }

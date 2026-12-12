@@ -154,7 +154,8 @@ func drawSingleTooltip(p *ui.Painter, bounds ui.Rect, it tooltipItem) {
 	inner := ui.Rect{X: box.X + 0.5, Y: box.Y + 0.5, W: max(box.W-1, 0), H: max(box.H-1, 0)}
 	p.Stroke(inner, colTooltipRim, max(rad-0.5, 0), 0.5)
 
-	textY := box.Y + (box.H-th)*0.5
+	// Optical vertical centering (-1.5px compensates for CoreText/PingFang top leading)
+	textY := box.Y + (box.H-th)*0.5 - 1.5
 	p.RichText(box.X+padX, textY, tw+2, textSpan)
 
 	if hasKey {
@@ -164,6 +165,6 @@ func drawSingleTooltip(p *ui.Painter, bounds ui.Rect, it tooltipItem) {
 		kBox := ui.Rect{X: kx, Y: box.Y + (box.H-kBoxH)*0.5, W: kBoxW, H: kBoxH}
 		p.Fill(kBox, colKeycapBg, 4)
 		p.Stroke(kBox, colKeycapBorder, 4, 0.5)
-		p.RichText(kBox.X+keyPadX, kBox.Y+(kBox.H-kh)*0.5, kw+2, keySpan)
+		p.RichText(kBox.X+keyPadX, kBox.Y+(kBox.H-kh)*0.5-1.0, kw+2, keySpan)
 	}
 }

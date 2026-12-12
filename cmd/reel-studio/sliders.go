@@ -263,8 +263,8 @@ func (a *studioApp) precisionSlider(c *ui.Context, spec sliderSpec) {
 			trackRect := ui.Rect{X: r.X + pad, Y: cy - curTrackH/2, W: trackW, H: curTrackH}
 			p.Fill(trackRect, colSliderTrackBase, curTrackH/2)
 
-			// Default detent anchor notch (subtle centered tick at defaultVal)
-			if spec.HasDefault {
+			// Default detent anchor notch: strictly interior only (never draw stray tick at 0% or 100% rail endpoints)
+			if spec.HasDefault && defaultFrac > 0.05 && defaultFrac < 0.95 {
 				detentX := r.X + pad + float32(defaultFrac)*trackW
 				detentCol := colSliderDetent
 				if st.snappedDetent {

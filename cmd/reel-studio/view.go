@@ -378,10 +378,11 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 						Key:         "scale-" + node.ID,
 						Label:       "画面缩放",
 						Value:       curScale,
-						Min:         0.7,
-						Max:         1.2,
+						Min:         0.5,
+						Max:         1.5,
 						DefaultVal:  1.0,
 						HasDefault:  true,
+						Bipolar:     true,
 						Accent:      true,
 						FormatValue: func(v float64) string { return fmt.Sprintf("%.2f×", v) },
 						OnCommit: func(v float64) {
