@@ -28,6 +28,8 @@ type studioApp struct {
 	cachedRev      uint64
 	cachedFrm      int
 	cachedBM       *ui.Bitmap
+	cachedW        int
+	cachedH        int
 	thumbRev       uint64
 	clipThumbs     map[string]*ui.Bitmap
 	clipThumbRevs  map[string]uint64
@@ -50,6 +52,7 @@ type studioApp struct {
 	animKick       chan struct{}
 	frameTooltips  []tooltipItem
 	forcedTooltips []string
+	verifyHoverID  string
 	iconAnims      *kubaiAnimManager
 }
 
@@ -99,6 +102,8 @@ func (a *studioApp) loadProject(projectPath string) error {
 	a.ctrl = ctrl
 	a.cachedBM = nil
 	a.cachedFrm = -1
+	a.cachedW = 0
+	a.cachedH = 0
 	clear(a.clipThumbs)
 	clear(a.clipThumbRevs)
 	a.thumbRev = 0
@@ -159,6 +164,8 @@ func (a *studioApp) currentBitmap() *ui.Bitmap {
 		a.cachedRev = actualRev
 		a.cachedFrm = frame
 		a.cachedBM = bm
+		a.cachedW = img.Bounds().Dx()
+		a.cachedH = img.Bounds().Dy()
 		a.mu.Unlock()
 		return bm
 	}
@@ -171,6 +178,8 @@ func (a *studioApp) currentBitmap() *ui.Bitmap {
 		a.cachedRev = actualRev
 		a.cachedFrm = frame
 		a.cachedBM = bm
+		a.cachedW = img.Bounds().Dx()
+		a.cachedH = img.Bounds().Dy()
 		a.mu.Unlock()
 		return bm
 	}
@@ -183,6 +192,8 @@ func (a *studioApp) currentBitmap() *ui.Bitmap {
 		a.cachedRev = actualRev
 		a.cachedFrm = frame
 		a.cachedBM = bm
+		a.cachedW = img.Bounds().Dx()
+		a.cachedH = img.Bounds().Dy()
 		a.mu.Unlock()
 		return bm
 	}
@@ -270,7 +281,8 @@ func (a *studioApp) startPlaybackLoop(ctx context.Context) {
 
 func main() {
 	projectFlag := flag.String("project", "", "Path to project.reel.json (optional; launches welcome view if omitted)")
-	verifyShots := flag.String("verify-shots", "", "Capture 4 Retina 2x Luminous Pearl verification screenshots and exit")
+	verifyShots := flag.String("verify-shots", "", "Capture 5 Retina 2x Luminous Pearl verification screenshots and exit")
+	verifyVideo := flag.String("verify-video", "", "Record a 60fps interactive verification MP4 via background ScreenCaptureKit and exit")
 	flag.Parse()
 
 	projectPath := *projectFlag
@@ -295,7 +307,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		stateKey := "reel-studio-pearl"
-		if *verifyShots != "" {
+		if *verifyShots != "" || *verifyVideo != "" {
 			stateKey = ""
 		}
 		app.win = mygo.NewWindow(mygo.WindowOptions{
@@ -317,6 +329,9 @@ func main() {
 		if *verifyShots != "" {
 			app.syncRender = true
 			go runVerifyShots(app, *verifyShots)
+		} else if *verifyVideo != "" {
+			go app.startPlaybackLoop(ctx)
+			go runVerifyVideo(app, *verifyVideo)
 		} else {
 			go app.startPlaybackLoop(ctx)
 		}

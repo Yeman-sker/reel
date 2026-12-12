@@ -36,10 +36,11 @@ type sliderSpec struct {
 }
 
 type sliderDragState struct {
-	dragging      bool
-	hovered       bool
-	wasPressed    bool
-	snappedDetent bool
+	dragging       bool
+	verifyDragging bool
+	hovered        bool
+	wasPressed     bool
+	snappedDetent  bool
 	value         float64
 	lastW         float32
 	lastClickAt   time.Time
@@ -171,45 +172,47 @@ func (a *studioApp) precisionSlider(c *ui.Context, spec sliderSpec) {
 		})
 
 		trackEl := ui.Box(c.Key("ps-track-" + spec.Key)).Height(20).FillWidth().Cursor(ui.CursorPointer)
-		hovered := trackEl.Hovered()
+		hovered := trackEl.Hovered() || st.verifyDragging
 		st.hovered = hovered
 		pressed := trackEl.Pressed()
 
-		if px, _, ok := trackEl.PointerPosition(); ok {
-			if pressed && !st.wasPressed {
-				// Check double-click on track to reset directly to default anchor.
-				if spec.HasDefault && !st.lastClickAt.IsZero() && now.Sub(st.lastClickAt) <= sliderDoubleClickMS*time.Millisecond {
-					st.lastClickAt = time.Time{}
-					resetToDefault()
-					st.wasPressed = pressed
-					goto animateSprings
+		if !st.verifyDragging {
+			if px, _, ok := trackEl.PointerPosition(); ok {
+				if pressed && !st.wasPressed {
+					// Check double-click on track to reset directly to default anchor.
+					if spec.HasDefault && !st.lastClickAt.IsZero() && now.Sub(st.lastClickAt) <= sliderDoubleClickMS*time.Millisecond {
+						st.lastClickAt = time.Time{}
+						resetToDefault()
+						st.wasPressed = pressed
+						goto animateSprings
+					}
+					st.lastClickAt = now
 				}
-				st.lastClickAt = now
-			}
-			if pressed {
-				w := max(st.lastW, 1)
-				pad := float32(7)
-				rawFrac := float64(px-pad) / float64(max(w-pad*2, 1))
-				rawFrac = clampRange(rawFrac, 0, 1)
-				snapped := false
-				if spec.HasDefault {
-					rawFrac, snapped = applyMagneticDetent(rawFrac, defaultFrac, sliderDetentThreshold)
+				if pressed {
+					w := max(st.lastW, 1)
+					pad := float32(7)
+					rawFrac := float64(px-pad) / float64(max(w-pad*2, 1))
+					rawFrac = clampRange(rawFrac, 0, 1)
+					snapped := false
+					if spec.HasDefault {
+						rawFrac, snapped = applyMagneticDetent(rawFrac, defaultFrac, sliderDetentThreshold)
+					}
+					st.dragging = true
+					st.snappedDetent = snapped
+					st.value = spec.Min + rawFrac*span
+					displayVal = st.value
+				} else if st.dragging {
+					st.dragging = false
+					committed := st.value
+					if spec.OnCommit != nil {
+						spec.OnCommit(committed)
+					}
 				}
-				st.dragging = true
-				st.snappedDetent = snapped
-				st.value = spec.Min + rawFrac*span
-				displayVal = st.value
-			} else if st.dragging {
+			} else if st.dragging && !pressed {
 				st.dragging = false
-				committed := st.value
 				if spec.OnCommit != nil {
-					spec.OnCommit(committed)
+					spec.OnCommit(st.value)
 				}
-			}
-		} else if st.dragging && !pressed {
-			st.dragging = false
-			if spec.OnCommit != nil {
-				spec.OnCommit(st.value)
 			}
 		}
 		st.wasPressed = pressed

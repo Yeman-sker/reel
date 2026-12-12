@@ -212,6 +212,7 @@
   <div class="header-inner">
     <div class="brand"><span class="brand-dot"></span>Reel Studio · 实机界面与设计规范</div>
     <nav>
+      <a href="#motion-video">60fps 实机录像</a>
       <a href="#compare">改前 vs 改后对比</a>
       <a href="#screens">最新实机（5 屏）</a>
       <a href="#tokens">5 阶鸢尾紫</a>
@@ -222,6 +223,22 @@
 </header>
 
 <main>
+  <!-- 00 · 60fps Multimodal Motion Verification Video -->
+  <section id="motion-video">
+    <div class="sec-kicker">00 · 60fps Native Motion Verification · ScreenCaptureKit 实机录屏</div>
+    <h2 class="sec-title">Reel Studio 60fps 交互动效实机验收录像</h2>
+    <p class="sec-desc">由 <code>reel-studio --verify-video</code> 通过后台 <code>ScreenCaptureKit</code>（不抢前台焦点）以 2560×1600 @ 60fps 录制，完整展示：① 分段器 0ms 弹簧起滑与异步 SWR 无拉伸画幅切换；② 顶栏 Kubai 动态图标与播控磁性悬停底；③ 双极「时间微调」滑块跨 0ms 磁吸归零；④ 弹性播放针跟随时间码浮标与 Cue 珍珠点拖拽联动。</p>
+    <div class="screen-card">
+      <div class="screen-head">
+        <div class="screen-name">60fps 全交互闭环实录<span class="screen-tag">2560 × 1600 · 60 FPS</span></div>
+        <div class="screen-note">点击播放条可逐帧暂停细看弹簧过冲、Kubai 悬停物理与双极磁吸</div>
+      </div>
+      <div class="screen-img-wrap" style="cursor:default;">
+        <video src="./shots/verify-motion.mp4" controls autoplay loop muted playsinline style="width:100%;display:block;background:#F2F1F7;"></video>
+      </div>
+    </div>
+  </section>
+
   <!-- 0. Side-by-Side Before vs After Comparison -->
   <section id="compare">
     <div class="sec-kicker">00 · Before vs After · 三大核心交互组件深度重构对比</div>

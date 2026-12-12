@@ -83,7 +83,7 @@ func (a *studioApp) ghostToggleIconBtn(
 	active bool,
 ) ui.Element {
 	el := ui.Box(c).Size(size, size).Cursor(ui.CursorPointer)
-	hovered := el.Hovered()
+	hovered := el.Hovered() || a.isVerifyHovered(tipID)
 	pressed := el.Pressed()
 	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		box := r
@@ -124,7 +124,7 @@ func (a *studioApp) softUtilityIconBtn(
 	tipID, tipText string,
 ) ui.Element {
 	el := ui.Box(c).Size(size, size).Cursor(ui.CursorPointer)
-	hovered := el.Hovered()
+	hovered := el.Hovered() || a.isVerifyHovered(tipID)
 	pressed := el.Pressed()
 	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		box := r

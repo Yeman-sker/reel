@@ -122,7 +122,7 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 			}
 
 			expBtn := ui.Box(c.Key("top-export")).Size(26, 26).Cursor(ui.CursorPointer)
-			expHovered := expBtn.Hovered()
+			expHovered := expBtn.Hovered() || a.isVerifyHovered("top-export")
 			expPressed := expBtn.Pressed()
 			expBtn.Draw(func(p *ui.Painter, r ui.Rect) {
 				drawPrimaryCTAButton(p, r, radiusIconBtn, expHovered, expPressed)
@@ -192,7 +192,14 @@ func (a *studioApp) viewViewportColumn(c *ui.Context) {
 			if bm == nil || tl == nil || tl.Width <= 0 || tl.Height <= 0 {
 				return
 			}
-			stageAspect := float32(tl.Width) / float32(tl.Height)
+			stageW, stageH := tl.Width, tl.Height
+			a.mu.Lock()
+			bmW, bmH := a.cachedW, a.cachedH
+			a.mu.Unlock()
+			if bmW > 0 && bmH > 0 {
+				stageW, stageH = bmW, bmH
+			}
+			stageAspect := float32(stageW) / float32(max(stageH, 1))
 			wellAspect := r.W / max(r.H, 1)
 			var dst ui.Rect
 			if stageAspect > wellAspect {

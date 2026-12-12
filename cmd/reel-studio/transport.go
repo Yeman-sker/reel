@@ -94,9 +94,9 @@ func (a *studioApp) viewTransportPill(c *ui.Context) {
 			playEl := ui.Box(c.Key("tr-play")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
 			nextEl := ui.Box(c.Key("tr-next")).Size(btnSize, btnSize).Cursor(ui.CursorPointer)
 
-			prevH, prevP := prevEl.Hovered(), prevEl.Pressed()
-			playH, playP := playEl.Hovered(), playEl.Pressed()
-			nextH, nextP := nextEl.Hovered(), nextEl.Pressed()
+			prevH, prevP := prevEl.Hovered() || a.isVerifyHovered("tr-prev"), prevEl.Pressed()
+			playH, playP := playEl.Hovered() || a.isVerifyHovered("tr-play"), playEl.Pressed()
+			nextH, nextP := nextEl.Hovered() || a.isVerifyHovered("tr-next"), nextEl.Pressed()
 
 			hoverIdx := -1
 			switch {
