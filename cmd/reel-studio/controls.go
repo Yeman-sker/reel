@@ -4,7 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Atelier Pond cotton-paper watercolor design tokens & macOS CJK/Latin typography
+// Luminous Pearl Liquid Glass design tokens & macOS CJK/Latin typography
 const (
 	fontUI      = "PingFang SC, SF Pro Text, -apple-system, Hiragino Sans GB"
 	fontDisplay = "SF Pro Display, PingFang SC, -apple-system, Hiragino Sans GB"
@@ -12,6 +12,7 @@ const (
 )
 
 // Concentric Compact Corner Radius System (16 -> 14 -> 12 -> 9 -> 8 -> 7 -> 6 -> 4)
+// Obeys R_inner ≈ R_outer - padding so every surface feels compact, warm, and razor-crisp.
 const (
 	radiusIsland    float32 = 16 // Floating glass islands (Inspector, Timeline, Welcome card)
 	radiusViewport  float32 = 14 // Primary optical viewport canvas
@@ -23,16 +24,16 @@ const (
 	radiusMicro     float32 = 4  // Optical viewfinder L-bracket corner radius & playhead cap
 )
 
-func pondTheme() *ui.Theme {
+func pearlTheme() *ui.Theme {
 	t := ui.LightTheme()
-	t.Background = colPaperBg
+	t.Background = colPearlBg
 	t.Surface = colGlassSurface
 	t.SurfaceHover = colGlassHover
 	t.SurfacePressed = colGlassRecessed
 	t.Border = colHairlineLight
 	t.Text = colInkPrimary
 	t.TextMuted = colInkSecondary
-	t.Accent = colPondMid
+	t.Accent = colIrisMid
 	t.Radius = radiusControl
 	t.Font = fontUI
 	t.FontSize = 12
@@ -40,74 +41,75 @@ func pondTheme() *ui.Theme {
 }
 
 var (
-	// Cotton paper & rice-paper glass surfaces
-	colPaperBg        = ui.Hex("#F6F5EF")
-	colGlassSurface   = ui.RGBA(255, 255, 252, 0.85)
-	colGlassCard      = ui.RGBA(255, 255, 252, 0.90)
-	colGlassSolid     = ui.RGB(255, 255, 253)
-	colGlassRecessed  = ui.RGBA(36, 36, 32, 0.052)
-	colGlassHover     = ui.RGBA(255, 255, 252, 0.96)
-	colGlassRim       = ui.RGBA(255, 255, 252, 0.94)
-	colHairlineLight  = ui.RGBA(36, 36, 32, 0.09)
-	colHairlineSoft   = ui.RGBA(36, 36, 32, 0.055)
-	colShadowAmbient  = ui.RGBA(36, 34, 28, 0.075)
-	colShadowContact  = ui.RGBA(36, 34, 28, 0.042)
-	colShadowViewport = ui.RGBA(36, 34, 28, 0.13)
+	colPearlBg        = ui.RGB(245, 244, 249)
+	colGlassSurface   = ui.RGBA(255, 255, 255, 0.78)
+	colGlassCard      = ui.RGBA(255, 255, 255, 0.84)
+	colGlassSolid     = ui.RGB(255, 255, 255)
+	colGlassRecessed  = ui.RGBA(38, 33, 51, 0.052)
+	colGlassHover     = ui.RGBA(255, 255, 255, 0.94)
+	colGlassRim       = ui.RGBA(255, 255, 255, 0.92)
+	colHairlineLight  = ui.RGBA(38, 33, 51, 0.075)
+	colHairlineSoft   = ui.RGBA(38, 33, 51, 0.048)
+	colShadowAmbient  = ui.RGBA(34, 28, 52, 0.08)
+	colShadowContact  = ui.RGBA(34, 28, 52, 0.045)
+	colShadowViewport = ui.RGBA(34, 28, 52, 0.14)
 
-	// Warm charcoal pencil ink scale
-	colInkPrimary   = ui.Hex("#242420")
-	colInkSecondary = ui.Hex("#64635C")
-	colInkMuted     = ui.Hex("#96948B")
+	colInkPrimary   = ui.RGB(30, 28, 40)
+	colInkSecondary = ui.RGB(94, 92, 112)
+	colInkMuted     = ui.RGB(142, 140, 158)
 
-	// Atelier Pond Watercolor Lake-Teal Scale + 1% Maple-Red Spark
-	colPondMist        = ui.Hex("#E9F4F7")            // Tier 1: Morning Dew Cyan (hover fills, reset chip bg, grid duotone)
-	colPondMistHover   = ui.Hex("#DDF0F6")            // Tier 1: Pressed/hover tint
-	colPondSoft        = ui.Hex("#B4DCEB")            // Tier 2: Clear Sky Blue (clip glow, secondary track, inactive cue ring)
-	colPondSoftGlow    = ui.RGBA(180, 220, 235, 0.38) // Tier 2: Diffused sky-blue halo
-	colPondMid         = ui.Hex("#5FAAC4")            // Tier 3: Watercolor Teal (active slider track, clip border, playhead needle)
-	colPondDeep        = ui.Hex("#2F728E")            // Tier 4: Deep Lake Teal (primary CTA flat fill, L-brackets, active icons)
-	colPondDeepHover   = ui.Hex("#3882A1")            // Tier 4: CTA hover
-	colPondDeepPressed = ui.Hex("#265F78")            // Tier 4: CTA pressed
-	colPondDeepBorder  = ui.Hex("#235A72")            // Tier 4: 1px precision deeper border
-	colPondCTARim      = ui.RGBA(255, 255, 255, 0.20) // Tier 4: 1px cool-white top inner highlight
-	colPondCTAShadow   = ui.RGBA(36, 36, 32, 0.14)    // Restrained neutral micro-shadow
+	// 5-Tier Iris / Lavender Accent System (strictly hierarchical, zero flat wash)
+	colIrisMist     = ui.Hex("#F3EFFA")            // Tier 1: Mist Lilac (light surfaces, hover fills)
+	colIrisSoft     = ui.Hex("#CFC2EA")            // Tier 2: Soft Lavender (structural hairlines, outer rings, subtle halos)
+	colIrisSoftGlow = ui.RGBA(207, 194, 234, 0.36) // Tier 2: Diffused lavender glow
+	colIrisMid      = ui.Hex("#8E72C8")            // Tier 3: Morandi Iris (active slider fills, playhead needle, active clip edge)
+	colIrisDeep     = ui.Hex("#6B4FA8")            // Tier 4: Deep Iris (playhead cap, viewfinder L-brackets, active cue core, reset text)
+	colIrisDeepGlow = ui.RGBA(107, 79, 168, 0.30)  // Tier 4: Focused iris shadow
 
-	// 1% Warm Maple-Red Spark (#C85A3A) — strictly reserved for playhead cap, active cue core, welcome emblem dot
-	colMapleSpark = ui.Hex("#C85A3A")
-	colMapleGlow  = ui.RGBA(200, 90, 58, 0.24)
+	// Tier 5: Linear Precision Indigo-Violet (#5B55B4) for primary CTA buttons
+	colIrisCTA             = ui.Hex("#5B55B4")            // Normal flat solid
+	colIrisCTAHover        = ui.Hex("#645EC0")            // Hover flat solid
+	colIrisCTAPressed      = ui.Hex("#504AA3")            // Pressed flat solid
+	colIrisCTABorder       = ui.Hex("#4A449E")            // 1px precision deeper solid border
+	colIrisCTABorderHover  = ui.Hex("#524CA8")            // Hover 1px border
+	colIrisRoyal           = ui.Hex("#5B55B4")            // Emblem aperture dot
+	colIrisCTATopHighlight = ui.RGBA(255, 255, 255, 0.22) // 1px crisp cool-white top inner highlight
+	colIrisCTAShadow       = ui.RGBA(24, 24, 56, 0.14)    // Restrained neutral micro-shadow
 
-	// Topbar health indicator: Tender Lotus Green (#7FA650)
-	colStatusLotus = ui.Hex("#7FA650")
-	colStatusAmber = ui.Hex("#C87E3A")
+	colStatusGreen = ui.RGB(52, 199, 134)
+	colStatusAmber = ui.RGB(216, 154, 62)
 )
 
-// drawGlassIsland paints a rice-paper translucent surface with warm diffused shadow
-// and 1px pencil-gray hairline border.
+// drawGlassIsland paints a frosted liquid glass surface with soft multi-layer
+// diffused shadow, translucent pearl fill, and crisp specular white inner rim.
 func drawGlassIsland(p *ui.Painter, r ui.Rect, radius float32) {
-	p.Shadow(r, radius, 0, 12, 30, 0, colShadowAmbient)
-	p.Shadow(r, radius, 0, 2.5, 7, 0, colShadowContact)
+	p.Shadow(r, radius, 0, 14, 34, 0, colShadowAmbient)
+	p.Shadow(r, radius, 0, 3, 8, 0, colShadowContact)
 	p.Fill(r, colGlassSurface, radius)
 	p.Stroke(r, colHairlineLight, radius, 1)
 	inner := ui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: max(r.W-1.5, 0), H: max(r.H-1.5, 0)}
-	p.Stroke(inner, colGlassRim, max(radius-0.75, 0), 1.0)
+	p.Stroke(inner, colGlassRim, max(radius-0.75, 0), 1.2)
 }
 
-// drawPrimaryPondButton paints a flat Deep Lake Teal (#2F728E) precision CTA
-// with 1px deeper solid border (#235A72), 1px top cool-white inner highlight, and neutral micro-shadow.
-func drawPrimaryPondButton(p *ui.Painter, r ui.Rect, rad float32, hovered, pressed bool) {
-	p.Shadow(r, rad, 0, 1.5, 4.5, 0, colPondCTAShadow)
-	fill := colPondDeep
+// drawPrimaryIrisButton paints a Linear-style precision flat violet (#5B55B4) primary CTA
+// with 1px deeper solid border, 1px crisp top cool-white inner highlight, and neutral micro-shadow.
+func drawPrimaryIrisButton(p *ui.Painter, r ui.Rect, rad float32, hovered, pressed bool) {
+	p.Shadow(r, rad, 0, 1.5, 4.5, 0, colIrisCTAShadow)
+	fill := colIrisCTA
+	border := colIrisCTABorder
 	switch {
 	case pressed:
-		fill = colPondDeepPressed
+		fill = colIrisCTAPressed
 	case hovered:
-		fill = colPondDeepHover
+		fill = colIrisCTAHover
+		border = colIrisCTABorderHover
 	}
 	p.Fill(r, fill, rad)
+	// Top 1px cool-white inner highlight clipped cleanly inside the rounded button
 	p.Clip(r, rad, func() {
-		p.Line(r.X+1, r.Y+1.25, r.X+r.W-1, r.Y+1.25, 1.0, colPondCTARim)
+		p.Line(r.X+1, r.Y+1.25, r.X+r.W-1, r.Y+1.25, 1.0, colIrisCTATopHighlight)
 	})
-	p.Stroke(r, colPondDeepBorder, rad, 1.0)
+	p.Stroke(r, border, rad, 1.0)
 }
 
 type sliderDragState struct {
@@ -116,8 +118,8 @@ type sliderDragState struct {
 	lastW    float32
 }
 
-// precisionSlider renders a compact horizontal slider with 3px watercolor track,
-// Tier-3 teal / Tier-2 sky-blue fill, and 12px/14px rice-paper thumb.
+// precisionSlider renders a custom ultra-refined horizontal slider with frosted track,
+// luminous champagne-gold active fill, and glowing pearl thumb.
 func (a *studioApp) precisionSlider(
 	c *ui.Context,
 	key string,
@@ -125,7 +127,7 @@ func (a *studioApp) precisionSlider(
 	valText string,
 	value float64,
 	minV, maxV float64,
-	accentPrimary bool,
+	accentGold bool,
 	onCommit func(v float64),
 ) {
 	st := a.sliderState(key, value)
@@ -173,36 +175,36 @@ func (a *studioApp) precisionSlider(
 			frac := float32(clampRange((displayVal-minV)/max(maxV-minV, 1e-6), 0, 1))
 			thumbX := r.X + pad + frac*trackW
 
-			// Base track (3px)
+			// Base frosted track (3px)
 			trackRect := ui.Rect{X: r.X + pad, Y: cy - trackH/2, W: trackW, H: trackH}
-			p.Fill(trackRect, ui.RGBA(36, 36, 32, 0.11), trackH/2)
+			p.Fill(trackRect, ui.RGBA(30, 36, 52, 0.12), trackH/2)
 
-			// Active fill: Tier-3 Watercolor Teal for primary/dragging, Tier-2 Clear Sky Blue for secondary
-			fillCol := colPondSoft
-			if accentPrimary || st.dragging {
-				fillCol = colPondMid
+			// Active fill: Tier 3 Morandi Iris for primary/dragging, Tier 2 Soft Lavender for secondary
+			fillCol := colIrisSoft
+			if accentGold || st.dragging {
+				fillCol = colIrisMid
 			}
 			activeW := max(thumbX-(r.X+pad), 0)
 			if activeW > 0 {
 				p.Fill(ui.Rect{X: r.X + pad, Y: cy - trackH/2, W: activeW, H: trackH}, fillCol, trackH/2)
 			}
 
-			// Compact circular thumb (12px dia, 14px on hover/drag)
+			// Compact pearl circular thumb (12px dia, 14px on hover/drag)
 			thumbR := float32(6.0)
 			if hovered || st.dragging {
 				thumbR = 7.0
 			}
 			thumbBox := ui.Rect{X: thumbX - thumbR, Y: cy - thumbR, W: thumbR * 2, H: thumbR * 2}
-			if accentPrimary || st.dragging {
+			if accentGold || st.dragging {
 				glowBox := ui.Rect{X: thumbX - thumbR - 2.5, Y: cy - thumbR - 2.5, W: (thumbR + 2.5) * 2, H: (thumbR + 2.5) * 2}
-				p.Fill(glowBox, colPondSoftGlow, thumbR+2.5)
+				p.Fill(glowBox, colIrisSoftGlow, thumbR+2.5)
 			}
-			p.Shadow(thumbBox, thumbR, 0, 1.5, 5, 0, ui.RGBA(36, 36, 32, 0.15))
+			p.Shadow(thumbBox, thumbR, 0, 1.5, 5, 0, ui.RGBA(34, 28, 52, 0.16))
 			p.Fill(thumbBox, colGlassSolid, thumbR)
-			if accentPrimary || st.dragging {
-				p.Stroke(thumbBox, colPondDeep, thumbR, 1.5)
+			if accentGold || st.dragging {
+				p.Stroke(thumbBox, colIrisDeep, thumbR, 1.5)
 			} else {
-				p.Stroke(thumbBox, colPondSoft, thumbR, 1.1)
+				p.Stroke(thumbBox, colIrisSoft, thumbR, 1.1)
 			}
 		})
 	})

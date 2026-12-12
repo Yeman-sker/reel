@@ -101,18 +101,13 @@ func (e *Evaluator) getStageBitmap(pack theme.Pack, accentHex string, w, h int) 
 	// (gradient + glow + vignette + subtle paper grain), then blit to full canvas.
 	sw := max(w/2, 1)
 	sh := max(h/2, 1)
-	glow2 := pack.Stage.GlowSecondary
-	if glow2.A == 0 {
-		glow2 = pack.Stage.GlowColor
-	}
 	rgba := ui.Render(func(c *ui.Context) {
 		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
 			stageShader.Draw(p, r, shader.Options{
 				Uniforms: map[string]any{
-					"BgTop":         pack.Stage.BgTop.StraightVec4(),
-					"BgBottom":      pack.Stage.BgBottom.StraightVec4(),
-					"GlowColor":     pack.Stage.GlowColor.StraightVec4(),
-					"GlowSecondary": glow2.StraightVec4(),
+					"BgTop":     pack.Stage.BgTop.StraightVec4(),
+					"BgBottom":  pack.Stage.BgBottom.StraightVec4(),
+					"GlowColor": pack.Stage.GlowColor.StraightVec4(),
 					"Params": [4]float32{
 						float32(pack.Stage.GlowStrength),
 						float32(pack.Stage.GrainStrength),

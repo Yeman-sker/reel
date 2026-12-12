@@ -211,7 +211,7 @@ func main() {
 			MinWidth:        1120,
 			MinHeight:       720,
 			StateKey:        stateKey,
-			BackgroundColor: "#F6F5EF",
+			BackgroundColor: "#F5F5F7",
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			TitleBarHeight:  52,
 			Content:         ui.View(app.view),
@@ -261,18 +261,17 @@ func runVerifyShots(app *studioApp, outDir string) {
 	}
 
 	if app.ctrl != nil {
-		// 1. Default loaded Halcyon project (Atelier Pond compact precision layout + Pond Paper stage)
+		// 1. Default loaded Halcyon project (compact precision layout)
 		captureState("01-iris-default", func() {
 			app.forcedTooltips = nil
-			_ = app.ctrl.SetTheme(theme.PondID)
+			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("seg-today")
 		})
 
-		// 2. Selected cam-share-drawer with compact icon Reset button & Deep Lake Teal L-brackets
+		// 2. Selected cam-share-drawer with compact icon Reset button & Deep Iris optical L-brackets
 		captureState("02-iris-focus", func() {
 			app.forcedTooltips = nil
-			_ = app.ctrl.SetTheme(theme.PondID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			_ = app.ctrl.UpdateOverride("cam-share-drawer", func(ov *authoring.NodeOverride) {
@@ -282,16 +281,16 @@ func runVerifyShots(app *studioApp, outDir string) {
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 
-		// 3. One-click Studio Dark video theme framed inside the Atelier Pond cotton-paper shell
+		// 3. One-click Studio Dark video theme framed inside the compact Luminous Pearl × Iris shell
 		captureState("03-iris-dark-video", func() {
 			app.forcedTooltips = nil
 			_ = app.ctrl.SetTheme(theme.StudioID)
 			app.ctrl.SelectNode("cam-share-drawer")
 		})
 
-		// 5. Real hover Tooltip showcase (Export icon below + Play Space keycap above + Cue maple dot above)
+		// 5. Real hover Tooltip showcase (Export icon below + Play Space keycap above + Cue pearl dot above)
 		captureState("05-iris-tooltip", func() {
-			_ = app.ctrl.SetTheme(theme.PondID)
+			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			app.forcedTooltips = []string{"top-export", "tr-play", "cue-cam-share-drawer"}

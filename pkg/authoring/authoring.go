@@ -15,10 +15,9 @@ const SchemaVersion = 1
 type AspectRatio string
 
 const (
-	Aspect16x9   AspectRatio = "16:9"
-	Aspect9x16   AspectRatio = "9:16"
-	Aspect1x1    AspectRatio = "1:1"
-	AspectPoster AspectRatio = "poster"
+	Aspect16x9 AspectRatio = "16:9"
+	Aspect9x16 AspectRatio = "9:16"
+	Aspect1x1  AspectRatio = "1:1"
 )
 
 type OutputSpec struct {
@@ -47,8 +46,6 @@ func (o OutputSpec) Resolved() (w, h, fpsNum, fpsDen int) {
 		return 1080, 1920, fpsNum, fpsDen
 	case Aspect1x1:
 		return 1080, 1080, fpsNum, fpsDen
-	case AspectPoster, AspectRatio("1:1.414"):
-		return 1080, 1530, fpsNum, fpsDen
 	default:
 		return 1920, 1080, fpsNum, fpsDen
 	}

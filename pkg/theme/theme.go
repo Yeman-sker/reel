@@ -9,7 +9,6 @@ import (
 
 const (
 	DefaultID = "kyoto-paper"
-	PondID    = "pond-paper"
 	KyotoID   = "kyoto-paper"
 	StudioID  = "studio-dark"
 )
@@ -49,17 +48,14 @@ func (p Pack) WithAccent(accent Color) Pack {
 	out := p
 	out.Stage.Accent = accent
 	out.Stage.AccentSoft = RGBA(accent.R, accent.G, accent.B, 42)
-	out.Stage.SparkAccent = accent
 	if out.Stage.DarkAppearance {
 		out.Stage.GlowColor = RGBA(accent.R, accent.G, accent.B, 255)
-		out.Stage.GlowSecondary = out.Stage.GlowColor
 	} else {
-		// Soft pastel mix with warm white for paper glow
+		// Soft pastel mix with warm white for Kyoto Paper glow
 		r := uint8((int(accent.R)*45 + 245*55) / 100)
 		g := uint8((int(accent.G)*45 + 244*55) / 100)
 		b := uint8((int(accent.B)*45 + 240*55) / 100)
 		out.Stage.GlowColor = RGBA(r, g, b, 255)
-		out.Stage.GlowSecondary = out.Stage.GlowColor
 	}
 	return out
 }
@@ -87,7 +83,6 @@ type StageSpec struct {
 	BgTop          Color   `json:"bg_top"`
 	BgBottom       Color   `json:"bg_bottom"`
 	GlowColor      Color   `json:"glow_color"`
-	GlowSecondary  Color   `json:"glow_secondary,omitempty"`
 	GlowStrength   float64 `json:"glow_strength"`
 	GrainStrength  float64 `json:"grain_strength"`
 	Vignette       float64 `json:"vignette"`
@@ -95,7 +90,6 @@ type StageSpec struct {
 	SafeMarginY    float64 `json:"safe_margin_y"`
 	Accent         Color   `json:"accent"`
 	AccentSoft     Color   `json:"accent_soft"`
-	SparkAccent    Color   `json:"spark_accent,omitempty"`
 	Hairline       Color   `json:"hairline"`
 	DarkAppearance bool    `json:"dark_appearance"`
 }
@@ -156,61 +150,6 @@ type Pack struct {
 }
 
 var registry = map[string]Pack{
-	PondID: {
-		ID:   PondID,
-		Name: "Pond Paper",
-		Stage: StageSpec{
-			BgTop:          RGB(246, 245, 239),         // #F6F5EF warm cotton paper
-			BgBottom:       RGB(241, 240, 232),         // #F1F0E8
-			GlowColor:      RGBA(221, 240, 246, 255),   // #DDF0F6 watercolor sky-teal wash
-			GlowSecondary:  RGBA(238, 244, 216, 255),   // #EEF4D8 tender lotus-leaf green wash
-			GlowStrength:   0.56,
-			GrainStrength:  0.018,
-			Vignette:       0.08,
-			SafeMarginX:    0.065,
-			SafeMarginY:    0.075,
-			Accent:         RGB(53, 124, 153),          // #357C99 lake teal callout accent
-			AccentSoft:     RGBA(53, 124, 153, 38),
-			SparkAccent:    RGB(200, 90, 58),           // #C85A3A 1% warm maple-red spark
-			Hairline:       RGBA(36, 36, 32, 26),       // rgba(36,36,32,0.10) pencil gray
-			DarkAppearance: false,
-		},
-		Frame: FrameSpec{
-			CornerRadius:     20,
-			BorderWidth:      1.2,
-			BorderColor:      RGBA(36, 36, 32, 28),
-			InnerHighlight:   RGBA(255, 255, 252, 190),
-			ShadowColor:      RGBA(36, 36, 32, 255),
-			ShadowAmbient:    0.13,
-			ShadowContact:    0.18,
-			ShadowOffsetY:    20,
-			TiltDeg:          0,
-			SpotlightOpacity: 0.40,
-			SpotlightFeather: 32,
-		},
-		Motion: MotionSpec{
-			CameraSpring:        SpringSpec{Stiffness: 175, Damping: 25, Mass: 1.0},
-			OverlaySpring:       SpringSpec{Stiffness: 215, Damping: 26, Mass: 1.0},
-			DefaultTransitionMs: 400,
-		},
-		Typography: TypographySpec{
-			TitleSize:    74,
-			SubtitleSize: 28,
-			EyebrowSize:  18,
-			CalloutTitle: 24,
-			CalloutSub:   17,
-			InkPrimary:   RGB(36, 36, 32),              // #242420 warm charcoal pencil
-			InkSecondary: RGB(100, 99, 92),             // #64635C
-			InkMuted:     RGB(150, 148, 139),           // #96948B
-			CardBg:       RGBA(255, 255, 252, 240),     // rice-paper white
-			CardBorder:   RGBA(36, 36, 32, 26),         // rgba(36,36,32,0.10)
-		},
-		Audio: AudioSpec{
-			MasterGainDB: -1.0,
-			MusicDuckDB:  -12.0,
-			SFXGainDB:    -6.0,
-		},
-	},
 	KyotoID: {
 		ID:   KyotoID,
 		Name: "Kyoto Paper",
