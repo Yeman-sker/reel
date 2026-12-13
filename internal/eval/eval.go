@@ -329,6 +329,19 @@ func (e *Evaluator) drawClip(
 	})
 }
 
+// evalStaggerElement evaluates a staggered damped-spring entrance (+14px -> 0px + alpha)
+// at delaySec seconds into a clip, multiplied by the clip's exit envelope.
+func evalStaggerElement(localSec, delaySec, exit, clipAlpha float64, sp theme.SpringSpec) (alpha float64, offsetY float32) {
+	t := localSec - delaySec
+	if t <= 0 {
+		return 0, 14.0
+	}
+	s := EvalSpring(t, sp)
+	alpha = clamp01(clipAlpha * clamp01(s) * exit)
+	offsetY = float32((1.0 - s) * 14.0)
+	return alpha, offsetY
+}
+
 func drawTitleCard(
 	p *ui.Painter,
 	stage ui.Rect,
@@ -343,63 +356,83 @@ func drawTitleCard(
 	localSec := float64(frame-clip.StartFrame) / max(fps, 1)
 	remSec := float64(clip.EndFrame-frame) / max(fps, 1)
 
-	enter := EvalSpring(localSec, pack.Motion.OverlaySpring)
 	exit := smoothstep(0.0, 0.28, remSec)
-	a := clamp01(float64(clipAlpha) * clamp01(enter) * exit)
-	riseY := float32((1.0 - enter) * 28.0)
+	ca := float64(clipAlpha)
+	sp := pack.Motion.OverlaySpring
+
+	const staggerSec = 0.060 // 60ms stagger: eyebrow -> title -> subtitle -> footer
+	ebAlpha, ebY := evalStaggerElement(localSec, 0.0, exit, ca, sp)
+	titleAlpha, titleY := evalStaggerElement(localSec, staggerSec, exit, ca, sp)
+	subAlpha, subY := evalStaggerElement(localSec, staggerSec*2, exit, ca, sp)
+	footAlpha, footY := evalStaggerElement(localSec, staggerSec*3, exit, ca, sp)
 
 	centerX := stage.W * 0.5
 	centerY := stage.H * 0.48
 
-	// Subtle horizontal architectural accent line
-	accentCol := toUIColor(pack.Stage.Accent, a)
-	barW := float32(56 * clamp01(enter))
-	p.Fill(ui.Rect{X: centerX - barW/2, Y: centerY - 122 + riseY, W: barW, H: 3.5}, accentCol, 2)
+	typeScale := float32(1.0)
+	if stage.W < 1200 {
+		// Portrait / 1:√2 poster canvas: scale headline slightly so long titles breathe cleanly
+		typeScale = 0.84
+	}
 
-	// Eyebrow
-	if tc.Eyebrow != "" {
+	// Subtle horizontal architectural accent line (tracks eyebrow spring)
+	if ebAlpha > 0.01 {
+		accentCol := toUIColor(pack.Stage.Accent, ebAlpha)
+		barW := float32(56 * clamp01(EvalSpring(localSec, sp)))
+		p.Fill(ui.Rect{X: centerX - barW/2, Y: centerY - 118 + ebY, W: barW, H: 3.5}, accentCol, 2)
+	}
+
+	// Eyebrow (stagger 0ms)
+	if tc.Eyebrow != "" && ebAlpha > 0.01 {
 		ebSpan := ui.Span{
 			Text:   tc.Eyebrow,
 			Size:   float32(pack.Typography.EyebrowSize),
 			Weight: 600,
-			Color:  accentCol,
+			Color:  toUIColor(pack.Stage.Accent, ebAlpha),
 		}
-		ew, _ := p.MeasureText(stage.W*0.7, ebSpan)
-		p.RichText(centerX-ew/2, centerY-98+riseY, ew+8, ebSpan)
+		ew, _ := p.MeasureText(stage.W*0.76, ebSpan)
+		p.RichText(centerX-ew/2, centerY-94+ebY, ew+8, ebSpan)
 	}
 
-	// Main Hero Title
-	titleSpan := ui.Span{
-		Text:   tc.Title,
-		Size:   float32(pack.Typography.TitleSize),
-		Weight: 700,
-		Color:  toUIColor(pack.Typography.InkPrimary, a),
+	// Main Hero Title (stagger 60ms)
+	var th float32
+	if titleAlpha > 0.01 {
+		titleSpan := ui.Span{
+			Text:   tc.Title,
+			Size:   float32(pack.Typography.TitleSize) * typeScale,
+			Weight: 700,
+			Color:  toUIColor(pack.Typography.InkPrimary, titleAlpha),
+		}
+		tw, measuredH := p.MeasureText(stage.W*0.80, titleSpan)
+		th = measuredH
+		p.RichText(centerX-tw/2, centerY-th/2+titleY, tw+16, titleSpan)
 	}
-	tw, th := p.MeasureText(stage.W*0.78, titleSpan)
-	p.RichText(centerX-tw/2, centerY-th/2+riseY, tw+16, titleSpan)
 
-	// Subtitle
-	if tc.Subtitle != "" {
+	// Subtitle (stagger 120ms)
+	if tc.Subtitle != "" && subAlpha > 0.01 {
 		subSpan := ui.Span{
 			Text:   tc.Subtitle,
-			Size:   float32(pack.Typography.SubtitleSize),
+			Size:   float32(pack.Typography.SubtitleSize) * typeScale,
 			Weight: 400,
-			Color:  toUIColor(pack.Typography.InkSecondary, a*0.92),
+			Color:  toUIColor(pack.Typography.InkSecondary, subAlpha*0.92),
 		}
-		sw, _ := p.MeasureText(stage.W*0.66, subSpan)
-		p.RichText(centerX-sw/2, centerY+th/2+18+riseY*0.7, sw+16, subSpan)
+		sw, _ := p.MeasureText(stage.W*0.74, subSpan)
+		if th == 0 {
+			th = float32(pack.Typography.TitleSize) * typeScale * 1.15
+		}
+		p.RichText(centerX-sw/2, centerY+th/2+18+subY, sw+16, subSpan)
 	}
 
-	// Footer metadata
-	if tc.Footer != "" {
+	// Footer metadata (stagger 180ms)
+	if tc.Footer != "" && footAlpha > 0.01 {
 		fSpan := ui.Span{
 			Text:   tc.Footer,
 			Size:   15,
 			Weight: 500,
-			Color:  toUIColor(pack.Typography.InkMuted, a*0.85),
+			Color:  toUIColor(pack.Typography.InkMuted, footAlpha*0.85),
 		}
-		fw, _ := p.MeasureText(stage.W*0.7, fSpan)
-		p.RichText(centerX-fw/2, stage.H-74, fw+16, fSpan)
+		fw, _ := p.MeasureText(stage.W*0.76, fSpan)
+		p.RichText(centerX-fw/2, stage.H-74+footY*0.6, fw+16, fSpan)
 	}
 }
 
@@ -447,6 +480,60 @@ func evalCameraState(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec
 	return st
 }
 
+// PerspectiveTiltState holds restrained optical 3D tilt angles (strictly <= 3.5°)
+// and coupled depth shadow offsets for a segment frame.
+type PerspectiveTiltState struct {
+	YawDeg       float64
+	PitchDeg     float64
+	ShadowShiftX float64
+	ShadowShiftY float64
+}
+
+// ComputePerspectiveTilt derives a restrained micro-3D optical tilt (<= 3.5°)
+// smoothly coupled to camera pan velocity and zoom progress.
+func ComputePerspectiveTilt(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec, clipStart, frame int) PerspectiveTiltState {
+	if seg == nil || !seg.PerspectiveTilt {
+		return PerspectiveTiltState{}
+	}
+	cur := evalCameraState(seg, fps, sp, frame)
+	prev := evalCameraState(seg, fps, sp, max(frame-1, clipStart))
+
+	vx := (cur.focusX - prev.focusX) * max(fps, 1)
+	vy := (cur.focusY - prev.focusY) * max(fps, 1)
+	zProg := clamp01((cur.zoom - 1.0) / 0.55)
+
+	offsetYaw := (cur.focusX - 0.5) * 4.2 * zProg
+	velYaw := clampRange(vx*2.0, -1.6, 1.6)
+	offsetPitch := -(cur.focusY - 0.5) * 3.0 * zProg
+	velPitch := clampRange(-vy*1.5, -1.2, 1.2)
+
+	// Gentle architectural wide-shot breathing sway (<= 0.85°) when camera is resting
+	localSec := float64(max(frame-clipStart, 0)) / max(fps, 1)
+	restWeight := 1.0 - zProg
+	breatheYaw := math.Sin(localSec*0.85) * 0.85 * restWeight
+	breathePitch := math.Cos(localSec*0.65) * 0.40 * restWeight
+
+	yaw := clampRange(offsetYaw+velYaw+breatheYaw, -3.5, 3.5)
+	pitch := clampRange(offsetPitch+velPitch+breathePitch, -3.5, 3.5)
+
+	return PerspectiveTiltState{
+		YawDeg:       yaw,
+		PitchDeg:     pitch,
+		ShadowShiftX: -yaw * 4.2,
+		ShadowShiftY: pitch * 3.2,
+	}
+}
+
+func clampRange(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
 func (e *Evaluator) drawSegment(
 	p *ui.Painter,
 	stage ui.Rect,
@@ -465,6 +552,7 @@ func (e *Evaluator) drawSegment(
 	}
 	fps := tl.FPS.FPS()
 	cam := evalCameraState(seg, fps, pack.Motion.CameraSpring, frame)
+	tilt := ComputePerspectiveTilt(seg, fps, pack.Motion.CameraSpring, clip.StartFrame, frame)
 
 	// Base frame rect in stage coordinates
 	fr := ui.Rect{
@@ -476,10 +564,11 @@ func (e *Evaluator) drawSegment(
 	radius := float32(seg.CornerRadius)
 	a := float64(clipAlpha)
 
-	// Subtle multi-layer soft ambient + contact shadows beneath the window frame
+	// Subtle multi-layer soft ambient + contact shadows beneath the window frame,
+	// dynamically shifted with optical perspective tilt for convincing depth.
 	shadowCol := pack.Frame.ShadowColor
-	p.Shadow(fr, radius, 0, float32(pack.Frame.ShadowOffsetY), 52, 4, toUIColor(shadowCol, pack.Frame.ShadowAmbient*a))
-	p.Shadow(fr, radius, 0, float32(pack.Frame.ShadowOffsetY*0.35), 18, 0, toUIColor(shadowCol, pack.Frame.ShadowContact*a))
+	p.Shadow(fr, radius, float32(tilt.ShadowShiftX), float32(pack.Frame.ShadowOffsetY+tilt.ShadowShiftY), 52, 4, toUIColor(shadowCol, pack.Frame.ShadowAmbient*a))
+	p.Shadow(fr, radius, float32(tilt.ShadowShiftX*0.45), float32(pack.Frame.ShadowOffsetY*0.35+tilt.ShadowShiftY*0.45), 18, 0, toUIColor(shadowCol, pack.Frame.ShadowContact*a))
 
 	// Compute zoomed source crop rect (clamped so no empty edge ever shows inside the frame)
 	srcW := float64(seg.SourceWidth)
@@ -493,51 +582,72 @@ func (e *Evaluator) drawSegment(
 		H: float32(crop.H),
 	}
 
-	// Clipped rounded window content
-	p.Clip(fr, radius, func() {
-		var imgOpts ui.ImageOptions
-		if clipAlpha < 0.999 {
-			imgOpts.Tint = ui.RGBA(255, 255, 255, clipAlpha)
-		}
-		p.ImageRegion(bm, srcRect, fr, imgOpts)
+	drawWindow := func() {
+		// Clipped rounded window content
+		p.Clip(fr, radius, func() {
+			var imgOpts ui.ImageOptions
+			if clipAlpha < 0.999 {
+				imgOpts.Tint = ui.RGBA(255, 255, 255, clipAlpha)
+			}
+			p.ImageRegion(bm, srcRect, fr, imgOpts)
 
-		// Optional Kage spotlight dimming outside active focus_rect
-		if cam.spotlight > 0.01 && cam.focusRect.Valid() {
-			dimAlpha := pack.Frame.SpotlightOpacity * cam.spotlight * a
-			if dimAlpha > 0.01 {
-				proj := ProjectFocusToFrame(
-					cam.focusRect,
-					srcW,
-					srcH,
-					crop,
-					renderir.Rect{X: 0, Y: 0, W: float64(fr.W), H: float64(fr.H)},
-					pack.Frame.SpotlightFeather,
-				)
-				if proj.W > 0 && proj.H > 0 {
-					e.drawSpotlightOverlay(
-						p,
-						fr,
-						proj.X+proj.W/2,
-						proj.Y+proj.H/2,
-						proj.W/2,
-						proj.H/2,
-						float32(pack.Frame.SpotlightFeather),
-						float32(dimAlpha),
+			// Optional spotlight dimming outside active focus_rect
+			if cam.spotlight > 0.01 && cam.focusRect.Valid() {
+				dimAlpha := pack.Frame.SpotlightOpacity * cam.spotlight * a
+				if dimAlpha > 0.01 {
+					proj := ProjectFocusToFrame(
+						cam.focusRect,
+						srcW,
+						srcH,
+						crop,
+						renderir.Rect{X: 0, Y: 0, W: float64(fr.W), H: float64(fr.H)},
+						pack.Frame.SpotlightFeather,
 					)
+					if proj.W > 0 && proj.H > 0 {
+						e.drawSpotlightOverlay(
+							p,
+							fr,
+							proj.X+proj.W/2,
+							proj.Y+proj.H/2,
+							proj.W/2,
+							proj.H/2,
+							float32(pack.Frame.SpotlightFeather),
+							float32(dimAlpha),
+						)
+					}
 				}
 			}
-		}
 
-		// Subtle inner top highlight
-		p.Stroke(fr, toUIColor(pack.Frame.InnerHighlight, 0.45*a), radius, 1)
+			// Subtle inner top highlight
+			p.Stroke(fr, toUIColor(pack.Frame.InnerHighlight, 0.45*a), radius, 1)
 
-		// Telemetry visuals inside the clipped window frame: click ripples + smooth vector cursor
-		drawClickRipples(p, seg, crop, fr, pack, frame, clipAlpha)
-		drawVectorCursor(p, seg, crop, fr, frame, clipAlpha)
-	})
+			// Telemetry visuals inside the clipped window frame: click ripples + smooth vector cursor
+			drawClickRipples(p, seg, crop, fr, pack, frame, clipAlpha)
+			drawVectorCursor(p, seg, crop, fr, frame, clipAlpha)
+		})
 
-	// Crisp outer 1px hairline border
-	p.Stroke(fr, toUIColor(pack.Frame.BorderColor, a), radius, float32(pack.Frame.BorderWidth))
+		// Crisp outer 1px hairline border
+		p.Stroke(fr, toUIColor(pack.Frame.BorderColor, a), radius, float32(pack.Frame.BorderWidth))
+	}
+
+	if seg.PerspectiveTilt && (math.Abs(tilt.YawDeg) > 0.02 || math.Abs(tilt.PitchDeg) > 0.02) {
+		cx := fr.X + fr.W*0.5
+		cy := fr.Y + fr.H*0.5
+		// Small-angle (<= 3.5°) optical perspective approximation via 2D affine foreshortening +
+		// subtle shear/roll stays on mygo/ui's fast affine rasterizer (avoiding slow per-pixel
+		// CPU projective homography) while preserving crisp edges and coupled depth shadow shift.
+		yawRad := tilt.YawDeg * math.Pi / 180.0
+		pitchRad := tilt.PitchDeg * math.Pi / 180.0
+		sx := float32(math.Cos(yawRad))
+		sy := float32(math.Cos(pitchRad))
+		skewX := float32(tilt.PitchDeg * 0.22)
+		skewY := float32(tilt.YawDeg * 0.28)
+		roll := float32(tilt.YawDeg * 0.16)
+		tOpt := ui.Scaling(sx, sy).Then(ui.Skewing(skewX, skewY)).Then(ui.Rotation(roll))
+		p.Transform(tOpt, cx, cy, drawWindow)
+	} else {
+		drawWindow()
+	}
 
 	// Draw active Callout overlays (bottom / bottom_left) and Keystroke HUD (bottom_right)
 	for _, co := range seg.Callouts {
@@ -683,6 +793,9 @@ func drawCallout(
 		Color:  toUIColor(pack.Typography.InkPrimary, a),
 	}
 	maxTextW := stage.W * 0.52
+	if stage.W < 1200 {
+		maxTextW = stage.W * 0.72
+	}
 	tw, th := p.MeasureText(maxTextW, titleSpan)
 
 	var subSpan ui.Span
@@ -708,7 +821,7 @@ func drawCallout(
 	cardW := contentW + padX*2 + accentGap + 4
 	cardH := contentH + padY*2
 
-	slideY := float32((1.0 - enter) * 18.0)
+	slideY := float32((1.0-enter)*16.0 + (1.0-exit)*10.0)
 	var cardX, cardY float32
 	switch co.Position {
 	case "top":
@@ -716,6 +829,9 @@ func drawCallout(
 		cardY = 36 - slideY
 	case "bottom_left":
 		cardX = float32(float64(stage.W)*pack.Stage.SafeMarginX) + 12
+		if cardX+cardW > stage.W-24 {
+			cardX = (stage.W - cardW) / 2
+		}
 		cardY = stage.H - cardH - 42 + slideY
 	default: // "bottom"
 		cardX = (stage.W - cardW) / 2

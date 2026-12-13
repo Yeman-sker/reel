@@ -9,8 +9,10 @@ import (
 	"os"
 
 	"reel/internal/capture"
+	"reel/internal/draft"
 	"reel/internal/engine"
 	"reel/internal/sink"
+	"reel/pkg/authoring"
 	"reel/pkg/take"
 	"reel/pkg/theme"
 )
@@ -216,6 +218,31 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return engine.AnalyzeTake(ctx, a.Dir)
 
+	case "reel_auto_draft":
+		var a struct {
+			TakeDirs  []string `json:"take_dirs"`
+			Style     string   `json:"style"`
+			Aspect    string   `json:"aspect"`
+			Theme     string   `json:"theme"`
+			Wallpaper string   `json:"wallpaper"`
+			Title     string   `json:"title"`
+			Subtitle  string   `json:"subtitle"`
+			OutPath   string   `json:"out_path"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return nil, err
+		}
+		return draft.Generate(ctx, draft.Options{
+			TakeDirs:  a.TakeDirs,
+			Style:     draft.NormalizeStyle(a.Style),
+			Aspect:    authoring.NormalizeAspect(a.Aspect),
+			Theme:     a.Theme,
+			Wallpaper: a.Wallpaper,
+			Title:     a.Title,
+			Subtitle:  a.Subtitle,
+			OutPath:   a.OutPath,
+		})
+
 	case "reel_compile":
 		var a struct {
 			ProjectPath string `json:"project_path"`
@@ -369,6 +396,16 @@ func toolCatalog() []toolDef {
 		{Name: "reel_analyze_take", Description: "Analyze a Take Bundle (frame-diff idle_spans & scene_cuts, telemetry hotspots matched to ui_bounds, and ranked highlights) and persist telemetry/analysis.json.", InputSchema: obj(map[string]any{
 			"dir": str("Take Bundle directory path"),
 		}, "dir")},
+		{Name: "reel_auto_draft", Description: "Auto-direct one or more Take Bundles into a ready-to-render project.reel.json with opening hook, speed ramps, restrained camera cues, smart callouts, styled transitions, and default wallpaper.", InputSchema: obj(map[string]any{
+			"take_dirs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "One or more Take Bundle directories"},
+			"style":     str("Director style: keynote (default), social, or editorial"),
+			"aspect":    str("Output aspect ratio: 16:9 (default), 9:16, 1:1, or poster (1:1.414 / 1080x1530)"),
+			"theme":     str("Optional theme id (kyoto-paper | studio-dark)"),
+			"wallpaper": str("Optional wallpaper image path (defaults to native macOS .heic)"),
+			"title":     str("Optional opening title override"),
+			"subtitle":  str("Optional opening subtitle override"),
+			"out_path":  str("Output project.reel.json path"),
+		}, "take_dirs", "out_path")},
 		{Name: "reel_compile", Description: "Dry-run compile project.reel.json into deterministic Render IR and diagnostics.", InputSchema: obj(map[string]any{
 			"project_path": str("Path to project.reel.json"),
 		}, "project_path")},

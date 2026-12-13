@@ -73,6 +73,7 @@ func TestMCPStdioJSONRPCFlow(t *testing.T) {
 	}
 
 	sheetPath := filepath.Join(tmp, "sheet.png")
+	draftPath := filepath.Join(tmp, "draft.reel.json")
 	reqs := []rpcRequest{
 		{JSONRPC: "2.0", ID: 1, Method: "initialize"},
 		{JSONRPC: "2.0", ID: 2, Method: "tools/list"},
@@ -87,6 +88,15 @@ func TestMCPStdioJSONRPCFlow(t *testing.T) {
 		{JSONRPC: "2.0", ID: 5, Method: "tools/call", Params: mustJSON(map[string]any{
 			"name":      "reel_preview_sheet",
 			"arguments": map[string]any{"project_path": projPath, "out_path": sheetPath},
+		})},
+		{JSONRPC: "2.0", ID: 6, Method: "tools/call", Params: mustJSON(map[string]any{
+			"name": "reel_auto_draft",
+			"arguments": map[string]any{
+				"take_dirs": []string{takeDir},
+				"style":     "keynote",
+				"aspect":    "poster",
+				"out_path":  draftPath,
+			},
 		})},
 	}
 
@@ -108,7 +118,7 @@ func TestMCPStdioJSONRPCFlow(t *testing.T) {
 		t.Fatalf("got %d responses, want %d:\n%s", len(lines), len(reqs), outBuf.String())
 	}
 
-	// Check tools/list exposes all 12 expected tools (including reel_analyze_take)
+	// Check tools/list exposes all 13 expected tools (including reel_analyze_take & reel_auto_draft)
 	var listResp struct {
 		Result struct {
 			Tools []toolDef `json:"tools"`
@@ -117,8 +127,11 @@ func TestMCPStdioJSONRPCFlow(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list response: %v", err)
 	}
-	if len(listResp.Result.Tools) != 12 {
-		t.Fatalf("got %d tools, want 12", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 13 {
+		t.Fatalf("got %d tools, want 13", len(listResp.Result.Tools))
+	}
+	if _, err := os.Stat(draftPath); err != nil {
+		t.Fatalf("expected reel_auto_draft to write %s: %v", draftPath, err)
 	}
 
 	// Check reel_preview_sheet actually generated the PNG

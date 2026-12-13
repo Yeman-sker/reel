@@ -256,19 +256,20 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				accentColor = curTake.Manifest.Product.AccentColor
 			}
 			segClip := &renderir.SegmentClip{
-				TakeID:        curTake.Manifest.ID,
-				TakeDir:       curTake.Dir,
-				SourcePath:    curTake.MediaPath(),
-				SourceKind:    curTake.Manifest.Source.Kind,
-				SourceWidth:   curTake.Manifest.Source.Width,
-				SourceHeight:  curTake.Manifest.Source.Height,
-				SourceInMs:    node.Segment.InMs,
-				PlaybackRate:  rate,
-				SpeedSegments: speedSegs,
-				AccentColor:   accentColor,
-				FrameRect:     frameRect,
-				CornerRadius:  pack.Frame.CornerRadius,
-				Scale:         1.0,
+				TakeID:          curTake.Manifest.ID,
+				TakeDir:         curTake.Dir,
+				SourcePath:      curTake.MediaPath(),
+				SourceKind:      curTake.Manifest.Source.Kind,
+				SourceWidth:     curTake.Manifest.Source.Width,
+				SourceHeight:    curTake.Manifest.Source.Height,
+				SourceInMs:      node.Segment.InMs,
+				PlaybackRate:    rate,
+				SpeedSegments:   speedSegs,
+				AccentColor:     accentColor,
+				FrameRect:       frameRect,
+				CornerRadius:    pack.Frame.CornerRadius,
+				Scale:           1.0,
+				PerspectiveTilt: resolveBoolFlag(node.Segment.PerspectiveTilt, in.Project.PerspectiveTilt, false),
 			}
 
 			// Compile Telemetry -> Visuals (smoothed cursor, click ripples, keystroke HUD)

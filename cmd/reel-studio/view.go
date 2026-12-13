@@ -324,12 +324,19 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 					}
 				})
 
-				curAspect := a.ctrl.Project.Output.Aspect
-				if curAspect == "" {
-					curAspect = authoring.Aspect16x9
+				curAspect := authoring.NormalizeAspect(string(a.ctrl.Project.Output.Aspect))
+				aspects := []authoring.AspectRatio{
+					authoring.Aspect16x9,
+					authoring.Aspect9x16,
+					authoring.Aspect1x1,
+					authoring.AspectPoster,
 				}
-				aspects := []authoring.AspectRatio{authoring.Aspect16x9, authoring.Aspect9x16, authoring.Aspect1x1}
-				aspectLabels := []string{string(authoring.Aspect16x9), string(authoring.Aspect9x16), string(authoring.Aspect1x1)}
+				aspectLabels := []string{
+					string(authoring.Aspect16x9),
+					string(authoring.Aspect9x16),
+					string(authoring.Aspect1x1),
+					"海报",
+				}
 				aspectIdx := 0
 				for i, asp := range aspects {
 					if curAspect == asp {
@@ -337,7 +344,7 @@ func (a *studioApp) viewInspectorIsland(c *ui.Context) {
 						break
 					}
 				}
-				a.springSegmentedControl(c, "seg-aspect", "画幅比例", aspectLabels, aspectIdx, fontMono, func(idx int) {
+				a.springSegmentedControl(c, "seg-aspect", "画幅比例", aspectLabels, aspectIdx, fontDisplay, func(idx int) {
 					if idx >= 0 && idx < len(aspects) {
 						_ = a.ctrl.SetAspect(aspects[idx])
 					}

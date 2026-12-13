@@ -15,10 +15,26 @@ const SchemaVersion = 1
 type AspectRatio string
 
 const (
-	Aspect16x9 AspectRatio = "16:9"
-	Aspect9x16 AspectRatio = "9:16"
-	Aspect1x1  AspectRatio = "1:1"
+	Aspect16x9   AspectRatio = "16:9"
+	Aspect9x16   AspectRatio = "9:16"
+	Aspect1x1    AspectRatio = "1:1"
+	AspectPoster AspectRatio = "poster" // 1:√2 ISO print poster ratio (1080x1530)
 )
+
+// NormalizeAspect maps user-facing aspect ratio aliases (including "1:1.414", "1:sqrt2", "poster")
+// to a canonical AspectRatio.
+func NormalizeAspect(raw string) AspectRatio {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "9:16":
+		return Aspect9x16
+	case "1:1":
+		return Aspect1x1
+	case "poster", "1:1.414", "1:sqrt2", "1:√2", "a4":
+		return AspectPoster
+	default:
+		return Aspect16x9
+	}
+}
 
 type OutputSpec struct {
 	Width  int         `json:"width,omitempty"`
@@ -41,11 +57,13 @@ func (o OutputSpec) Resolved() (w, h, fpsNum, fpsDen int) {
 	if o.Width > 0 && o.Height > 0 {
 		return o.Width, o.Height, fpsNum, fpsDen
 	}
-	switch o.Aspect {
+	switch NormalizeAspect(string(o.Aspect)) {
 	case Aspect9x16:
 		return 1080, 1920, fpsNum, fpsDen
 	case Aspect1x1:
 		return 1080, 1080, fpsNum, fpsDen
+	case AspectPoster:
+		return 1080, 1530, fpsNum, fpsDen
 	default:
 		return 1920, 1080, fpsNum, fpsDen
 	}
@@ -105,6 +123,7 @@ type SegmentSpec struct {
 	ShowRipples      *bool           `json:"show_ripples,omitempty"`
 	ShowKeystrokes   *bool           `json:"show_keystrokes,omitempty"`
 	UseProductAccent *bool           `json:"use_product_accent,omitempty"`
+	PerspectiveTilt  *bool           `json:"perspective_tilt,omitempty"`
 	Camera           []CameraCue     `json:"camera,omitempty"`
 	Callouts         []CalloutSpec   `json:"callouts,omitempty"`
 }
@@ -188,6 +207,7 @@ type Project struct {
 	ShowRipples      *bool                   `json:"show_ripples,omitempty"`
 	ShowKeystrokes   *bool                   `json:"show_keystrokes,omitempty"`
 	UseProductAccent *bool                   `json:"use_product_accent,omitempty"`
+	PerspectiveTilt  *bool                   `json:"perspective_tilt,omitempty"`
 	Wallpaper        string                  `json:"wallpaper,omitempty"`
 	Output           OutputSpec              `json:"output"`
 	Takes            map[string]string       `json:"takes"`

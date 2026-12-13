@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"reel/internal/capture"
+	"reel/internal/draft"
 	"reel/internal/engine"
 	"reel/internal/sink"
+	"reel/pkg/authoring"
 	"reel/pkg/take"
 	"reel/pkg/theme"
 )
@@ -36,6 +38,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdInspect(args[1:])
 	case "analyze":
 		return cmdAnalyze(ctx, args[1:])
+	case "draft":
+		return cmdDraft(ctx, args[1:])
 	case "compile":
 		return cmdCompile(ctx, args[1:])
 	case "preview-sheet":
@@ -429,6 +433,65 @@ func cmdRecord(ctx context.Context, args []string) error {
 	return nil
 }
 
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringSliceFlag) Set(v string) error {
+	if strings.TrimSpace(v) != "" {
+		*s = append(*s, v)
+	}
+	return nil
+}
+
+func cmdDraft(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("draft", flag.ContinueOnError)
+	var takeDirs stringSliceFlag
+	fs.Var(&takeDirs, "take", "input Take Bundle directory (repeatable)")
+	style := fs.String("style", "keynote", "director style: keynote | social | editorial")
+	aspect := fs.String("aspect", "16:9", "aspect ratio: 16:9 | 9:16 | 1:1 | poster (1:1.414)")
+	themeID := fs.String("theme", "", "optional theme override (kyoto-paper | studio-dark)")
+	wallpaper := fs.String("wallpaper", "", "optional wallpaper image path (defaults to native macOS .heic)")
+	title := fs.String("title", "", "optional title override")
+	subtitle := fs.String("subtitle", "", "optional subtitle override")
+	outPath := fs.String("out", "", "output project.reel.json path")
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	for _, pos := range fs.Args() {
+		if strings.TrimSpace(pos) != "" {
+			takeDirs = append(takeDirs, pos)
+		}
+	}
+	if len(takeDirs) == 0 {
+		return fmt.Errorf("usage: reel draft --take <dir>... [--style keynote|social|editorial] [--aspect 16:9|9:16|1:1|poster] --out <project.reel.json>")
+	}
+	if *outPath == "" {
+		return fmt.Errorf("draft requires --out <project.reel.json>")
+	}
+
+	res, err := draft.Generate(ctx, draft.Options{
+		TakeDirs:  takeDirs,
+		Style:     draft.NormalizeStyle(*style),
+		Aspect:    authoring.NormalizeAspect(*aspect),
+		Theme:     *themeID,
+		Wallpaper: *wallpaper,
+		Title:     *title,
+		Subtitle:  *subtitle,
+		OutPath:   *outPath,
+	})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(res)
+	}
+	fmt.Printf("Drafted %s project (%s, %s) -> %s (%d takes, %d camera cues, %d callouts, %d speed ramps)\n",
+		res.Style, res.Aspect, res.Project.Theme, res.ProjectPath,
+		res.Summary.TakeCount, res.Summary.CameraCues, res.Summary.Callouts, res.Summary.SpeedRamps)
+	return nil
+}
+
 func writeJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -471,6 +534,8 @@ func printUsage() {
 Commands:
   reel ingest --in <media> --out <take-dir> [options] [--json]
   reel inspect take <take-dir> [--json]
+  reel analyze <take-dir> [--json]
+  reel draft --take <dir>... [--style keynote|social|editorial] [--aspect 16:9|9:16|1:1|poster] --out <project.reel.json> [--json]
   reel compile <project.reel.json> [--dry-run] [--json]
   reel preview-sheet <project.reel.json> --out <path.png> [--json]
   reel still <project.reel.json> --at <ms|frame> --out <path.png> [--json]

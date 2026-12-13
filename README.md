@@ -10,7 +10,7 @@ Reel separates raw capture assets (**Take Bundles**) from declarative edit scrip
 - **Standard JSON Authoring IR (`pkg/authoring`)**: Frame-rate-independent logical timing and relative anchors (`marker("share-drawer") + 200ms`, `prev.end - 300ms`, `beat(16)`), recursive composition (`title_card`, `segment`, `transition`, `sequence`), multi-track `audio_tracks` (`bgm` / `sfx` / `voiceover`, fade-in/out, loop), and stable-ID declarative `overrides`.
 - **Deterministic 3-Pass Compiler (`internal/compiler`)**:
   1. **Anchor Resolution** → quantized `[startFrame, endFrame)` with rational `FPSNum/FPSDen` timebase.
-  2. **Camera & Layout Solver** → aspect-aware safe-area framing (`16:9` / `9:16` / `1:1`) with strict focus priority: `explicit_rect > ui_bounds > cursor_cluster > full_viewport`.
+  2. **Camera & Layout Solver** → aspect-aware safe-area framing (`16:9` / `9:16` / `1:1` / `poster` `1:√2` `1080×1530`) with strict focus priority: `explicit_rect > ui_bounds > cursor_cluster > full_viewport`.
   3. **Override Patch Pass** → applies stable-ID overrides and emits structured `diagnostics[]`.
 - **Theme Packs (`pkg/theme`)**: Pluggable visual and motion grammar with built-in **`kyoto-paper`** and **`studio-dark`** themes.
 - **Kage Shader Frame Evaluator & Hardware Decode/Export (`internal/mediadecode`, `internal/eval`, `internal/sink`)**:
@@ -22,11 +22,13 @@ Reel separates raw capture assets (**Take Bundles**) from declarative edit scrip
   - Zero-disturbance macOS background window capture via `ScreenCaptureKit` (`desktopIndependentWindow` + `AVAssetWriter`) and Region Capture, with structured `SCREEN_RECORDING_PERMISSION_DENIED` diagnostics, plus native macOS **`AXUIElement` Accessibility Tree Capture** (`ax_darwin.m`) extracting semantic native controls into `telemetry/ui_bounds.json` (with graceful non-blocking fallback when Accessibility permission is not granted).
   - **Headless Web/CDP Capture & Scripted Auto-Acting (`--url` / `--cdp-ws` / `--viewport` / `--selectors` / `--script`)**: Launches headless Chrome/Chromium (`--headless=new`, 2× DPR) in the background, executes declarative `ActionScript` steps (`wait`, `hover`, `click`, `type`, `scroll`, `mark`) with real CDP input dispatch + normalized telemetry + DOM `ui_bounds.json` refresh at every `mark`, and encodes timestamp-aligned frames into `media/video.mov`.
   - **Smart Take Activity Analyzer (`internal/analyze`, `reel analyze take`, `reel_analyze_take`)**: Combines ~4fps video MSE frame-diff analysis with `events.jsonl`, `markers.json`, and `ui_bounds.json` to emit `telemetry/analysis.json` (`idle_spans[]` with `suggested_speed`, `scene_cuts[]`, `hotspots[]` matched to `ui_bounds`, and ranked 3–5 `highlights[]`).
+  - **Auto-Director Draft Engine (`internal/draft`, `reel draft`, `reel_auto_draft`)**: Turns one or more Take Bundles into a ready-to-render `project.reel.json` (`keynote` / `social` / `editorial` presets, `16:9` / `9:16` / `1:1` / `poster` `1:√2`, opening TitleCard hook, `idle_spans` SpeedRamps, restrained `≥ 1.6s` CameraCues prioritizing `target_ui`, quadrant-avoiding Callouts, styled transitions, and default macOS `.heic` wallpaper).
+  - **Cinematic Optical Polish**: Restrained micro-3D optical perspective tilt (`perspective_tilt`, strictly `≤ 3.5°`) with coupled depth shadow shift, 60ms staggered spring entrances on `TitleCard` (`eyebrow → title → subtitle → footer`) and `Callout`, plus `1:√2` editorial poster (`1080×1530`) support end-to-end including Reel Studio's 4-option aspect segmented control (`16:9 | 9:16 | 1:1 | 海报`).
   - Normalized `[0,1]×[0,1]` pointer/click telemetry recording (`telemetry/events.jsonl`), live semantic `Mark(label, meta)` tagging (`telemetry/markers.json`), and automatic immutable `Take Bundle` finalization.
 - **Pure-Go 48kHz Multi-Track Audio Mixer (`internal/audio`)**:
   - Stereo 48kHz float32 mixing for `bgm`, `sfx`, and `voiceover` tracks with per-track gain, fade-in/fade-out, looping, automatic smooth BGM ducking under voiceover, and `tanh` soft limiting, muxed as 48kHz stereo AAC into the final MP4.
 - **Thin stdio JSON-RPC 2.0 MCP Server (`cmd/reel-mcp`)**:
-  - 100% shares `internal/engine` with zero duplicated business logic; exposes 12 symmetric tools including live `reel_record_start` (with optional `actions` script) / `reel_record_mark` / `reel_record_stop` and `reel_analyze_take`.
+  - 100% shares `internal/engine` with zero duplicated business logic; exposes 13 symmetric tools including live `reel_record_start` (with optional `actions` script) / `reel_record_mark` / `reel_record_stop`, `reel_analyze_take`, and `reel_auto_draft`.
 - **Native MyGo Refinement Workbench (`cmd/reel-studio`, `internal/studio`, `/Applications/ReelStudio.app`)**:
   - Thin macOS native dark-graphite workbench over `internal/compiler` + `internal/eval` with LRU-cached live viewport, `Space` / `←` / `→` / `M` transport controls, **native macOS `AVAudioEngine` live 48kHz audio preview & Mute toggle**, clickable semantic track strip (`TitleCard` / `Segment` / `Camera Cue` / `Callout`), **direct mouse drag & 4-corner handle resizing on the Focus Guide overlay**, welcome empty state with native macOS file dialog when launched without `--project`, one-click `Theme Pack` & `Aspect` switching, declarative `overrides[nodeID]` inspector (atomically persisted to `project.reel.json` and recompiled live), and non-blocking `Export Still` / `Preview Sheet` / `Export MP4`.
   - Packagable as `/Applications/ReelStudio.app` with custom graphite + glacier-blue viewfinder `ReelStudio.icns` via `./scripts/package-studio.sh`.
@@ -64,6 +66,10 @@ open /Applications/ReelStudio.app
 # 2b. Analyze a Take Bundle for idle spans, scene cuts, hotspots, and highlights
 ./reel analyze take takes/web-demo --json
 
+# 2c. Auto-direct one or more Takes into a ready-to-render project.reel.json
+./reel draft --take takes/web-demo --style keynote --aspect 16:9 --out keynote.reel.json --json
+./reel draft --take takes/web-demo --style editorial --aspect poster --out poster.reel.json --json
+
 # 3. Ingest an existing screenshot or MP4/MOV video into a Take Bundle
 ./reel ingest --in shot.png --out takes/today --id today \
   --product-id halcyon --product-name Halcyon --markers markers.json --json
@@ -92,7 +98,7 @@ open /Applications/ReelStudio.app
 Run `./reel-mcp` over stdio (JSON-RPC 2.0, MCP `2024-11-05`). Exposed tools:
 
 - `reel_list_windows`, `reel_list_themes`
-- `reel_ingest`, `reel_inspect_take`, `reel_analyze_take`
+- `reel_ingest`, `reel_inspect_take`, `reel_analyze_take`, `reel_auto_draft`
 - `reel_compile`, `reel_preview_sheet`, `reel_still`, `reel_render`
 - `reel_record_start`, `reel_record_mark`, `reel_record_stop`
 

@@ -125,10 +125,11 @@ type SegmentClip struct {
 	PlaybackRate  float64          `json:"playback_rate"`
 	SpeedSegments []SpeedSegment   `json:"speed_segments,omitempty"`
 	AccentColor   string           `json:"accent_color,omitempty"`
-	FrameRect     Rect             `json:"frame_rect"`
-	CornerRadius  float64          `json:"corner_radius"`
-	Scale         float64          `json:"scale"`
-	CameraTrack   []CameraKeyframe `json:"camera_track,omitempty"`
+	FrameRect       Rect             `json:"frame_rect"`
+	CornerRadius    float64          `json:"corner_radius"`
+	Scale           float64          `json:"scale"`
+	PerspectiveTilt bool             `json:"perspective_tilt,omitempty"`
+	CameraTrack     []CameraKeyframe `json:"camera_track,omitempty"`
 	Callouts      []CalloutClip    `json:"callouts,omitempty"`
 	CursorTrack   []CursorPoint    `json:"cursor_track,omitempty"`
 	ClickRipples  []ClickRipple    `json:"click_ripples,omitempty"`
