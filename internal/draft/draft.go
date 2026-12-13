@@ -346,6 +346,7 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 		Title:            title,
 		Theme:            themeID,
 		ShowCursor:       &boolTrue,
+		CursorStyle:      "figma",
 		ShowRipples:      &boolTrue,
 		ShowKeystrokes:   &boolTrue,
 		UseProductAccent: &boolTrue,

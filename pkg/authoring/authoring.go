@@ -120,6 +120,9 @@ type SegmentSpec struct {
 	PlaybackRate     float64         `json:"playback_rate,omitempty"`
 	SpeedRamps       []SpeedRampSpec `json:"speed_ramps,omitempty"`
 	ShowCursor       *bool           `json:"show_cursor,omitempty"`
+	CursorStyle      string          `json:"cursor_style,omitempty"`
+	CursorColor      string          `json:"cursor_color,omitempty"`
+	CursorLabel      string          `json:"cursor_label,omitempty"`
 	ShowRipples      *bool           `json:"show_ripples,omitempty"`
 	ShowKeystrokes   *bool           `json:"show_keystrokes,omitempty"`
 	UseProductAccent *bool           `json:"use_product_accent,omitempty"`
@@ -204,6 +207,9 @@ type Project struct {
 	BPM              float64                 `json:"bpm,omitempty"`
 	BeatGrid         *BeatGridSpec           `json:"beat_grid,omitempty"`
 	ShowCursor       *bool                   `json:"show_cursor,omitempty"`
+	CursorStyle      string                  `json:"cursor_style,omitempty"`
+	CursorColor      string                  `json:"cursor_color,omitempty"`
+	CursorLabel      string                  `json:"cursor_label,omitempty"`
 	ShowRipples      *bool                   `json:"show_ripples,omitempty"`
 	ShowKeystrokes   *bool                   `json:"show_keystrokes,omitempty"`
 	UseProductAccent *bool                   `json:"use_product_accent,omitempty"`

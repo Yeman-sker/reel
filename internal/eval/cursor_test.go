@@ -1,0 +1,140 @@
+package eval
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"reel/internal/compiler"
+	"reel/pkg/authoring"
+	"reel/pkg/renderir"
+	"reel/pkg/take"
+	"reel/pkg/theme"
+)
+
+func TestFigmaCursorColorPriorityAndCompile(t *testing.T) {
+	// 1. Explicit cursor_color wins over accent_color
+	c1 := ResolveFigmaCursorColor(&renderir.SegmentClip{
+		CursorColor: "#5B5CE6",
+		AccentColor: "#3D6CE8",
+	})
+	if c1.R != 0x5B || c1.G != 0x5C || c1.B != 0xE6 {
+		t.Fatalf("expected #5B5CE6, got %+v", c1)
+	}
+
+	// 2. Product accent_color fallback
+	c2 := ResolveFigmaCursorColor(&renderir.SegmentClip{
+		AccentColor: "#3D6CE8",
+	})
+	if c2.R != 0x3D || c2.G != 0x6C || c2.B != 0xE8 {
+		t.Fatalf("expected #3D6CE8, got %+v", c2)
+	}
+
+	// 3. Signature Figma deep ink fallback (#18181B)
+	c3 := ResolveFigmaCursorColor(&renderir.SegmentClip{})
+	if c3.R != 24 || c3.G != 24 || c3.B != 27 {
+		t.Fatalf("expected #18181B, got %+v", c3)
+	}
+
+	// 4. End-to-end compile & eval with Figma cursor + label pill + tip-anchored press scale
+	tmp := t.TempDir()
+	takeDir := filepath.Join(tmp, "t1")
+	_ = os.MkdirAll(filepath.Join(takeDir, "media"), 0o755)
+	_ = os.MkdirAll(filepath.Join(takeDir, "telemetry"), 0o755)
+
+	srcImg := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	for y := 0; y < 400; y++ {
+		for x := 0; x < 640; x++ {
+			srcImg.Set(x, y, color.RGBA{R: 245, G: 245, B: 248, A: 255})
+		}
+	}
+	f, _ := os.Create(filepath.Join(takeDir, "media", "frame.png"))
+	_ = png.Encode(f, srcImg)
+	_ = f.Close()
+
+	_ = os.WriteFile(filepath.Join(takeDir, "manifest.json"), []byte(`{
+		"schema_version": 1,
+		"id": "t1",
+		"source": {"kind": "image", "path": "media/frame.png", "width": 640, "height": 400, "duration_ms": 2000, "fps_num": 60, "fps_den": 1},
+		"product": {"id": "halcyon", "name": "Halcyon", "accent_color": "#3D6CE8"}
+	}`), 0o644)
+	_ = os.WriteFile(filepath.Join(takeDir, "telemetry", "events.jsonl"), []byte(
+		`{"t_ms":100,"kind":"move","x":0.40,"y":0.40}`+"\n"+
+			`{"t_ms":400,"kind":"click","x":0.50,"y":0.50}`+"\n",
+	), 0o644)
+
+	proj := &authoring.Project{
+		SchemaVersion: authoring.SchemaVersion,
+		ID:            "cursor-test",
+		Title:         "Cursor Test",
+		Theme:         theme.KyotoID,
+		CursorStyle:   "figma",
+		CursorLabel:   "Reel",
+		Output:        authoring.OutputSpec{Width: 960, Height: 540, FPSNum: 60, FPSDen: 1},
+		Takes:         map[string]string{"t1": takeDir},
+		Composition: []authoring.Node{
+			{
+				ID:         "seg-1",
+				Kind:       authoring.NodeSegment,
+				DurationMs: 1200,
+				Segment:    &authoring.SegmentSpec{Take: "t1"},
+			},
+			{
+				ID:         "seg-2",
+				Kind:       authoring.NodeSegment,
+				DurationMs: 600,
+				Segment: &authoring.SegmentSpec{
+					Take:        "t1",
+					CursorStyle: "macos",
+					CursorColor: "#111111",
+					CursorLabel: "",
+				},
+			},
+		},
+	}
+
+	res, err := compiler.Compile(context.Background(), compiler.CompileInput{Project: proj})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	seg1 := res.Timeline.Clips[0].Segment
+	if seg1.CursorStyle != "figma" || seg1.CursorColor != "#3D6CE8" || seg1.CursorLabel != "Reel" {
+		t.Fatalf("unexpected seg1 cursor settings: style=%q color=%q label=%q", seg1.CursorStyle, seg1.CursorColor, seg1.CursorLabel)
+	}
+	seg2 := res.Timeline.Clips[1].Segment
+	if seg2.CursorStyle != "macos" {
+		t.Fatalf("expected seg2 override style=macos, got %q", seg2.CursorStyle)
+	}
+
+	ev, err := NewEvaluator(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Close()
+
+	// Render at click moment (frame 25 ~ 416ms) for Figma cursor + label pill
+	img, err := ev.EvalFrame(context.Background(), res.Timeline, 25)
+	if err != nil {
+		t.Fatalf("EvalFrame figma cursor failed: %v", err)
+	}
+	if img.Bounds().Dx() != 960 || img.Bounds().Dy() != 540 {
+		t.Fatalf("unexpected dimensions %v", img.Bounds())
+	}
+
+	// Verify tip-anchored scaling invariance: buildRoundedPolyPath keeps v0 at (ox, oy)
+	p1 := buildRoundedPolyPath(100, 200, 1.48, [][2]float32{{0, 0}, {5.4, 17.8}, {8.9, 11.4}, {16.4, 10.6}}, []float32{0.55, 1.05, 0.95, 1.05})
+	p2 := buildRoundedPolyPath(100, 200, 1.48*0.86, [][2]float32{{0, 0}, {5.4, 17.8}, {8.9, 11.4}, {16.4, 10.6}}, []float32{0.55, 1.05, 0.95, 1.05})
+	b1, b2 := p1.Bounds(), p2.Bounds()
+	if b1.X < 99.5 || b1.X > 101.0 || b2.X < 99.5 || b2.X > 101.0 {
+		t.Fatalf("tip X drifted under click compression: b1=%+v b2=%+v", b1, b2)
+	}
+	if b1.Y < 199.5 || b1.Y > 201.0 || b2.Y < 199.5 || b2.Y > 201.0 {
+		t.Fatalf("tip Y drifted under click compression: b1=%+v b2=%+v", b1, b2)
+	}
+
+	_ = take.SourceImage
+}

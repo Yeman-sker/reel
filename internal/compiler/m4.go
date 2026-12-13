@@ -401,15 +401,15 @@ func compileTelemetryVisuals(
 				continue
 			}
 
-			// Click press scale bounce (~0.88x dip at click moment, springing back to 1.0)
+			// Click press scale bounce (~0.86x dip at click moment, springing back to 1.0)
 			pressScale := 1.0
 			for _, ce := range clickEvs {
 				df := f - ce.outFrame
 				if df >= 0 && df < pressFrames {
 					u := float64(df) / float64(pressFrames)
-					// Dip to 0.88 around u=0.25 and recover smoothly to 1.0
+					// Dip to 0.86 at peak click compression and recover smoothly to 1.0
 					dip := math.Sin(u * math.Pi)
-					pressScale = math.Min(pressScale, 1.0-0.12*dip)
+					pressScale = math.Min(pressScale, 1.0-0.14*dip)
 				}
 			}
 

@@ -130,8 +130,11 @@ type SegmentClip struct {
 	Scale           float64          `json:"scale"`
 	PerspectiveTilt bool             `json:"perspective_tilt,omitempty"`
 	CameraTrack     []CameraKeyframe `json:"camera_track,omitempty"`
-	Callouts      []CalloutClip    `json:"callouts,omitempty"`
-	CursorTrack   []CursorPoint    `json:"cursor_track,omitempty"`
+	Callouts        []CalloutClip    `json:"callouts,omitempty"`
+	CursorStyle     string           `json:"cursor_style,omitempty"`
+	CursorColor     string           `json:"cursor_color,omitempty"`
+	CursorLabel     string           `json:"cursor_label,omitempty"`
+	CursorTrack     []CursorPoint    `json:"cursor_track,omitempty"`
 	ClickRipples  []ClickRipple    `json:"click_ripples,omitempty"`
 	KeystrokeHUDs []KeystrokeHUD   `json:"keystroke_huds,omitempty"`
 }

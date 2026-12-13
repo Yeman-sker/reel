@@ -255,6 +255,25 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				curTake.Manifest.Product != nil && curTake.Manifest.Product.AccentColor != "" {
 				accentColor = curTake.Manifest.Product.AccentColor
 			}
+			cursorStyle := strings.ToLower(strings.TrimSpace(node.Segment.CursorStyle))
+			if cursorStyle == "" {
+				cursorStyle = strings.ToLower(strings.TrimSpace(in.Project.CursorStyle))
+			}
+			if cursorStyle != "macos" {
+				cursorStyle = "figma"
+			}
+			cursorColor := strings.TrimSpace(node.Segment.CursorColor)
+			if cursorColor == "" {
+				cursorColor = strings.TrimSpace(in.Project.CursorColor)
+			}
+			if cursorColor == "" && cursorStyle == "figma" && accentColor != "" {
+				cursorColor = accentColor
+			}
+			cursorLabel := strings.TrimSpace(node.Segment.CursorLabel)
+			if cursorLabel == "" {
+				cursorLabel = strings.TrimSpace(in.Project.CursorLabel)
+			}
+
 			segClip := &renderir.SegmentClip{
 				TakeID:          curTake.Manifest.ID,
 				TakeDir:         curTake.Dir,
@@ -270,6 +289,9 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				CornerRadius:    pack.Frame.CornerRadius,
 				Scale:           1.0,
 				PerspectiveTilt: resolveBoolFlag(node.Segment.PerspectiveTilt, in.Project.PerspectiveTilt, false),
+				CursorStyle:     cursorStyle,
+				CursorColor:     cursorColor,
+				CursorLabel:     cursorLabel,
 			}
 
 			// Compile Telemetry -> Visuals (smoothed cursor, click ripples, keystroke HUD)

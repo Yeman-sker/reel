@@ -69,8 +69,101 @@ func drawClickRipples(
 	}
 }
 
-// drawVectorCursor renders an anti-aliased macOS-style vector pointer with drop shadow
-// and click-press scale bounce.
+// ResolveFigmaCursorColor resolves the interior fill color for the Figma-style vector cursor:
+// explicit cursor_color > segment product accent_color > Figma signature deep ink (#18181B).
+func ResolveFigmaCursorColor(seg *renderir.SegmentClip) theme.Color {
+	if seg != nil {
+		if seg.CursorColor != "" {
+			if col, ok := theme.ParseHexColor(seg.CursorColor); ok {
+				return col
+			}
+		}
+		if seg.AccentColor != "" {
+			if col, ok := theme.ParseHexColor(seg.AccentColor); ok {
+				return col
+			}
+		}
+	}
+	return theme.Color{R: 24, G: 24, B: 27, A: 255} // #18181B
+}
+
+// buildRoundedPolyPath builds a closed polygon path with micro-rounded vertices via QuadTo,
+// keeping every vertex scaled around the anchor origin (ox, oy).
+func buildRoundedPolyPath(ox, oy, scale float32, pts [][2]float32, radii []float32) *ui.Path {
+	n := len(pts)
+	scaled := make([][2]float32, n)
+	for i, pt := range pts {
+		scaled[i] = [2]float32{ox + pt[0]*scale, oy + pt[1]*scale}
+	}
+
+	var path ui.Path
+	path.Join(ui.RoundJoin).Cap(ui.RoundCap)
+
+	for i := 0; i < n; i++ {
+		prev := scaled[(i-1+n)%n]
+		curr := scaled[i]
+		next := scaled[(i+1)%n]
+
+		r := float32(0)
+		if i < len(radii) {
+			r = radii[i] * scale
+		}
+
+		// Edge vectors entering and leaving curr
+		dx1, dy1 := prev[0]-curr[0], prev[1]-curr[1]
+		len1 := float32(math.Hypot(float64(dx1), float64(dy1)))
+		dx2, dy2 := next[0]-curr[0], next[1]-curr[1]
+		len2 := float32(math.Hypot(float64(dx2), float64(dy2)))
+
+		if r <= 0.01 || len1 <= 0.01 || len2 <= 0.01 {
+			if i == 0 {
+				path.MoveTo(curr[0], curr[1])
+			} else {
+				path.LineTo(curr[0], curr[1])
+			}
+			continue
+		}
+		maxR := min(len1, len2) * 0.35
+		if r > maxR {
+			r = maxR
+		}
+		pInX := curr[0] + dx1/len1*r
+		pInY := curr[1] + dy1/len1*r
+		pOutX := curr[0] + dx2/len2*r
+		pOutY := curr[1] + dy2/len2*r
+
+		if i == 0 {
+			path.MoveTo(pInX, pInY)
+		} else {
+			path.LineTo(pInX, pInY)
+		}
+		path.QuadTo(curr[0], curr[1], pOutX, pOutY)
+	}
+	path.Close()
+	return &path
+}
+
+// buildAsymmetricRoundRect constructs a Figma teardrop capsule path with independent
+// corner radii (top-left tightened to point toward the cursor tip).
+func buildAsymmetricRoundRect(x, y, w, h, rTL, rTR, rBR, rBL float32) *ui.Path {
+	var p ui.Path
+	p.Join(ui.RoundJoin).Cap(ui.RoundCap)
+	p.MoveTo(x+rTL, y)
+	p.LineTo(x+w-rTR, y)
+	p.QuadTo(x+w, y, x+w, y+rTR)
+	p.LineTo(x+w, y+h-rBR)
+	p.QuadTo(x+w, y+h, x+w-rBR, y+h)
+	p.LineTo(x+rBL, y+h)
+	p.QuadTo(x, y+h, x, y+h-rBL)
+	p.LineTo(x, y+rTL)
+	p.QuadTo(x, y, x+rTL, y)
+	p.Close()
+	return &p
+}
+
+// drawVectorCursor renders the iconic Figma asymmetric dart pointer (default) or legacy
+// macOS arrow ("macos"), anchored strictly at the tip (0, 0) during click-press compression,
+// with optional Figma collaborator label pill.
 func drawVectorCursor(
 	p *ui.Painter,
 	seg *renderir.SegmentClip,
@@ -82,7 +175,6 @@ func drawVectorCursor(
 	if len(seg.CursorTrack) == 0 {
 		return
 	}
-	// Binary search or direct lookup for frame
 	var pt *renderir.CursorPoint
 	lo, hi := 0, len(seg.CursorTrack)-1
 	for lo <= hi {
@@ -107,34 +199,97 @@ func drawVectorCursor(
 	}
 
 	alpha := float32(clamp01(pt.Opacity * float64(clipAlpha)))
-	scale := float32(pt.PressScale) * 1.45 // crisp 1080p pointer scale
-
-	buildArrow := func(ox, oy float32) *ui.Path {
-		// Classic refined macOS cursor arrow polygon (tip at 0,0)
-		coords := [][2]float32{
-			{0, 0},
-			{0, 21.5},
-			{5.1, 16.6},
-			{8.8, 24.4},
-			{12.0, 22.9},
-			{8.3, 15.1},
-			{15.4, 15.1},
-		}
-		var path ui.Path
-		path.MoveTo(ox+coords[0][0]*scale, oy+coords[0][1]*scale)
-		for _, c := range coords[1:] {
-			path.LineTo(ox+c[0]*scale, oy+c[1]*scale)
-		}
-		path.Close()
-		return &path
+	press := float32(pt.PressScale)
+	if press <= 0 {
+		press = 1.0
 	}
 
-	// Soft offset shadow
-	p.FillPath(buildArrow(px+1.5, py+3.0), ui.RGBA(0, 0, 0, 0.28*alpha))
-	// Crisp white outer border + deep obsidian fill
-	arrow := buildArrow(px, py)
-	p.StrokePath(arrow, 2.8, ui.RGBA(255, 255, 255, 0.96*alpha))
-	p.FillPath(arrow, ui.RGBA(18, 22, 28, 0.98*alpha))
+	if seg.CursorStyle == "macos" {
+		scale := press * 1.45
+		buildMacArrow := func(ox, oy float32) *ui.Path {
+			coords := [][2]float32{
+				{0, 0},
+				{0, 21.5},
+				{5.1, 16.6},
+				{8.8, 24.4},
+				{12.0, 22.9},
+				{8.3, 15.1},
+				{15.4, 15.1},
+			}
+			var path ui.Path
+			path.MoveTo(ox+coords[0][0]*scale, oy+coords[0][1]*scale)
+			for _, c := range coords[1:] {
+				path.LineTo(ox+c[0]*scale, oy+c[1]*scale)
+			}
+			path.Close()
+			return &path
+		}
+		p.FillPath(buildMacArrow(px+1.5, py+3.0), ui.RGBA(0, 0, 0, 0.28*alpha))
+		arrow := buildMacArrow(px, py)
+		p.StrokePath(arrow, 2.8, ui.RGBA(255, 255, 255, 0.96*alpha))
+		p.FillPath(arrow, ui.RGBA(18, 22, 28, 0.98*alpha))
+		return
+	}
+
+	// Default: Iconic Figma asymmetric dart pointer
+	// Tip strictly anchored at (0, 0) so click compression (~0.86x) never drifts the tip pixel.
+	scale := press * 1.48
+	figmaVerts := [][2]float32{
+		{0.0, 0.0},   // needle tip (pinned at 0,0)
+		{5.4, 17.8},  // sleek left wingtip
+		{8.9, 11.4},  // classic concave tail notch
+		{16.4, 10.6}, // crisp right wingtip
+	}
+	figmaRadii := []float32{0.55, 1.05, 0.95, 1.05}
+
+	// Layer 1: Soft directional micro-shadow (rgba(15,15,24,0.24), dy ~2px)
+	shadowPath := buildRoundedPolyPath(px+0.6, py+2.1, scale, figmaVerts, figmaRadii)
+	p.StrokePath(shadowPath, 5.6, ui.RGBA(15, 15, 24, 0.08*alpha))
+	p.StrokePath(shadowPath, 3.8, ui.RGBA(15, 15, 24, 0.13*alpha))
+	p.FillPath(shadowPath, ui.RGBA(15, 15, 24, 0.16*alpha))
+
+	// Layer 2: Plump pure-white outer border (~2.0px visible net width outside fill)
+	arrow := buildRoundedPolyPath(px, py, scale, figmaVerts, figmaRadii)
+	p.StrokePath(arrow, 4.2, ui.RGBA(255, 255, 255, 0.99*alpha))
+
+	// Layer 3: Rich solid interior fill (cursor_color / product accent / #18181B)
+	fillCol := ResolveFigmaCursorColor(seg)
+	p.FillPath(arrow, toUIColor(fillCol, float64(alpha)))
+
+	// Optional Layer 4: Figma collaborator name pill anchored to bottom-right of dart
+	if seg.CursorLabel != "" {
+		labelSpan := ui.Span{
+			Text:   seg.CursorLabel,
+			Size:   13,
+			Weight: 600,
+			Color:  ui.RGBA(255, 255, 255, 0.99*alpha),
+		}
+		tw, th := p.MeasureText(240, labelSpan)
+		padX := float32(10.0)
+		padY := float32(5.0)
+		pillW := tw + padX*2
+		pillH := th + padY*2
+		pillX := px + 14.8*scale
+		pillY := py + 14.2*scale
+
+		rTL := float32(3.5)
+		rOther := min(pillH*0.44, 11.0)
+
+		// Soft pill shadow
+		pillShadow := buildAsymmetricRoundRect(pillX+0.5, pillY+2.2, pillW, pillH, rTL, rOther, rOther, rOther)
+		p.StrokePath(pillShadow, 3.2, ui.RGBA(15, 15, 24, 0.09*alpha))
+		p.FillPath(pillShadow, ui.RGBA(15, 15, 24, 0.20*alpha))
+
+		// Crisp white border + solid fill
+		pill := buildAsymmetricRoundRect(pillX, pillY, pillW, pillH, rTL, rOther, rOther, rOther)
+		p.StrokePath(pill, 3.0, ui.RGBA(255, 255, 255, 0.96*alpha))
+		p.FillPath(pill, toUIColor(fillCol, float64(alpha)))
+
+		// Symmetrically centered white label text (compensates for line-box descender space)
+		textX := pillX + padX
+		textY := pillY + (pillH-th)*0.5 - 2.2
+		p.RichText(textX, textY, tw+6, labelSpan)
+	}
 }
 
 // drawKeystrokeHUDs renders restrained frosted keycap HUD pills anchored in the
