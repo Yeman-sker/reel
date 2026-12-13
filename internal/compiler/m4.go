@@ -309,6 +309,7 @@ func compileTelemetryVisuals(
 	var pointerEvs []mappedEvent
 	var clickEvs []mappedEvent
 	var keyEvs []mappedEvent
+	var scrollEvs []mappedEvent
 
 	for _, ev := range b.Events {
 		outMs, ok := sourceMsToOutputMs(ev.TMs, seg.SpeedSegments, seg.SourceInMs, seg.PlaybackRate)
@@ -326,6 +327,8 @@ func compileTelemetryVisuals(
 		case take.EventClick:
 			pointerEvs = append(pointerEvs, me)
 			clickEvs = append(clickEvs, me)
+		case take.EventScroll:
+			scrollEvs = append(scrollEvs, me)
 		case take.EventKey:
 			if strings.TrimSpace(ev.Key) != "" {
 				keyEvs = append(keyEvs, me)
@@ -471,6 +474,33 @@ func compileTelemetryVisuals(
 		idleHoldFrames := max(fps.MsToFrame(1500), 15)
 		fadeOutFrames := max(fps.MsToFrame(350), 4)
 		pressFrames := max(fps.MsToFrame(220), 6)
+		magnetPreFrames := max(fps.MsToFrame(500), 10)
+		magnetPostFrames := max(fps.MsToFrame(200), 4)
+		keyPreFrames := max(fps.MsToFrame(100), 2)
+		keyPostFrames := max(fps.MsToFrame(550), 12)
+		scrollPostFrames := max(fps.MsToFrame(350), 8)
+		clickBadgePostFrames := max(fps.MsToFrame(320), 8)
+
+		// Pre-resolve click magnet target rects (event ui_bounds > smallest enclosing b.UIBounds)
+		type magnetTarget struct {
+			clickFrame int
+			rect       take.NormalizedRect
+		}
+		var magnetTargets []magnetTarget
+		for _, ce := range clickEvs {
+			var r *take.NormalizedRect
+			if ce.ev.UIBounds != nil && ce.ev.UIBounds.Valid() {
+				cp := *ce.ev.UIBounds
+				r = &cp
+			} else if el := hitUIElement(ce.ev.X, ce.ev.Y, b.UIBounds); el != nil && el.Bounds.Valid() {
+				cp := el.Bounds
+				r = &cp
+			}
+			if r != nil {
+				magnetTargets = append(magnetTargets, magnetTarget{clickFrame: ce.outFrame, rect: *r})
+			}
+		}
+
 		lastActiveFrame := firstFrame
 		pIdx := 0
 
@@ -479,7 +509,8 @@ func compileTelemetryVisuals(
 				pIdx++
 				lastActiveFrame = pointerEvs[pIdx].outFrame
 			}
-			pf := planned[f-firstFrame]
+			curIdx := f - firstFrame
+			pf := planned[curIdx]
 			if pf.active {
 				lastActiveFrame = f
 			}
@@ -515,11 +546,98 @@ func compileTelemetryVisuals(
 				}
 			}
 
+			// Unit velocity vector for Speed Glow trailing offset
+			var velX, velY float64
+			if pf.speedNorm > 0.02 {
+				prevIdx := max(curIdx-1, 0)
+				nextIdx := min(curIdx+1, len(planned)-1)
+				dvx := planned[nextIdx].x - planned[prevIdx].x
+				dvy := planned[nextIdx].y - planned[prevIdx].y
+				if l := math.Hypot(dvx, dvy); l > 1e-6 {
+					velX = dvx / l
+					velY = dvy / l
+				}
+			}
+
+			// Magnet Glow envelope (~0.5s before click -> ~0.2s after click)
+			var magnetRect *take.NormalizedRect
+			var magnetGlow float64
+			for _, mt := range magnetTargets {
+				df := f - mt.clickFrame
+				if df < -magnetPreFrames || df > magnetPostFrames {
+					continue
+				}
+				var g float64
+				if df <= 0 {
+					u := 1.0 + float64(df)/float64(magnetPreFrames)
+					u = clamp01(u)
+					g = u * u * (3.0 - 2.0*u)
+				} else {
+					u := 1.0 - float64(df)/float64(magnetPostFrames)
+					u = clamp01(u)
+					g = u * u
+				}
+				if g > magnetGlow {
+					magnetGlow = g
+					cp := mt.rect
+					magnetRect = &cp
+				}
+			}
+
+			// Semantic auto-shape switching ("arrow" | "pointer" | "text")
+			shape := "arrow"
+			inTyping := false
+			for _, ke := range keyEvs {
+				if f >= ke.outFrame-keyPreFrames && f <= ke.outFrame+keyPostFrames {
+					inTyping = true
+					break
+				}
+			}
+			if seg.CursorAutoShape {
+				if inTyping {
+					shape = "text"
+				} else if el := hitUIElement(pf.x, pf.y, b.UIBounds); el != nil {
+					if s := shapeForUIElement(el); s != "" {
+						shape = s
+					}
+				} else if magnetRect != nil && magnetGlow > 0.35 && rectContainsPoint(*magnetRect, pf.x, pf.y, 0.008) {
+					shape = "pointer"
+				}
+			}
+
+			// Optional Action Context Badge ("Click" | "Type" | "Scroll" | "Hover")
+			var actionLabel string
+			if seg.CursorActionBadge {
+				inClick := false
+				for _, ce := range clickEvs {
+					if f >= ce.outFrame-2 && f <= ce.outFrame+clickBadgePostFrames {
+						inClick = true
+						break
+					}
+				}
+				inScroll := false
+				for _, se := range scrollEvs {
+					if f >= se.outFrame && f <= se.outFrame+scrollPostFrames {
+						inScroll = true
+						break
+					}
+				}
+				switch {
+				case inClick:
+					actionLabel = "Click"
+				case inTyping:
+					actionLabel = "Type"
+				case inScroll:
+					actionLabel = "Scroll"
+				case shape == "pointer" || shape == "text":
+					actionLabel = "Hover"
+				}
+			}
+
 			// Optional short tapered comet trail (8 trailing samples when moving)
 			var trail []renderir.TrailPoint
 			if seg.CursorTrail && pf.speedNorm > 0.08 {
 				const maxTrail = 8
-				curIdx := f - firstFrame
 				for k := 1; k <= maxTrail && curIdx-k >= 0; k++ {
 					tp := planned[curIdx-k]
 					if math.Hypot(tp.x-pf.x, tp.y-pf.y) < 0.001 {
@@ -535,13 +653,20 @@ func compileTelemetryVisuals(
 			}
 
 			seg.CursorTrack = append(seg.CursorTrack, renderir.CursorPoint{
-				Frame:      f,
-				X:          pf.x,
-				Y:          pf.y,
-				Opacity:    opacity,
-				PressScale: pressScale,
-				HeadingRad: pf.headingRad,
-				Trail:      trail,
+				Frame:       f,
+				X:           pf.x,
+				Y:           pf.y,
+				Opacity:     opacity,
+				PressScale:  pressScale,
+				HeadingRad:  pf.headingRad,
+				SpeedNorm:   pf.speedNorm,
+				VelX:        velX,
+				VelY:        velY,
+				Shape:       shape,
+				ActionLabel: actionLabel,
+				MagnetRect:  magnetRect,
+				MagnetGlow:  magnetGlow,
+				Trail:       trail,
 			})
 		}
 	}
@@ -595,6 +720,48 @@ func EvalClickPressScale(elapsedMs float64) float64 {
 		t := (elapsedMs - 130.0) / 90.0
 		return 1.04 - 0.04*smooth(t)
 	}
+}
+
+func rectContainsPoint(r take.NormalizedRect, x, y, tol float64) bool {
+	return x >= r.X-tol && x <= r.X+r.W+tol && y >= r.Y-tol && y <= r.Y+r.H+tol
+}
+
+func hitUIElement(x, y float64, elems []take.UIElement) *take.UIElement {
+	var best *take.UIElement
+	bestArea := math.MaxFloat64
+	for i := range elems {
+		r := elems[i].Bounds
+		if !r.Valid() || !rectContainsPoint(r, x, y, 0.004) {
+			continue
+		}
+		area := r.W * r.H
+		if area < bestArea {
+			bestArea = area
+			best = &elems[i]
+		}
+	}
+	return best
+}
+
+func shapeForUIElement(el *take.UIElement) string {
+	if el == nil {
+		return ""
+	}
+	tag := strings.ToLower(strings.TrimSpace(el.Tag))
+	role := strings.ToLower(strings.TrimSpace(el.Role))
+	switch tag {
+	case "input", "textarea":
+		return "text"
+	case "button", "a":
+		return "pointer"
+	}
+	switch role {
+	case "textbox", "searchbox", "combobox", "axtextfield", "axtextarea", "axsearchfield":
+		return "text"
+	case "button", "link", "tab", "menuitem", "axbutton", "axlink", "axradiobutton", "axcheckbox", "axtab":
+		return "pointer"
+	}
+	return ""
 }
 
 func clamp01(v float64) float64 {

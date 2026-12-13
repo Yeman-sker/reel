@@ -125,7 +125,9 @@ type SegmentSpec struct {
 	CursorLabel      string          `json:"cursor_label,omitempty"`
 	CursorMotion     string          `json:"cursor_motion,omitempty"`
 	CursorTrail      *bool           `json:"cursor_trail,omitempty"`
-	CursorHeading    string          `json:"cursor_heading,omitempty"`
+	CursorHeading     string          `json:"cursor_heading,omitempty"`
+	CursorAutoShape   *bool           `json:"cursor_auto_shape,omitempty"`
+	CursorActionBadge *bool           `json:"cursor_action_badge,omitempty"`
 	ShowRipples      *bool           `json:"show_ripples,omitempty"`
 	ClickStyle       string          `json:"click_style,omitempty"`
 	ClickSFX         *bool           `json:"click_sfx,omitempty"`
@@ -217,7 +219,9 @@ type Project struct {
 	CursorLabel      string                  `json:"cursor_label,omitempty"`
 	CursorMotion     string                  `json:"cursor_motion,omitempty"`
 	CursorTrail      *bool                   `json:"cursor_trail,omitempty"`
-	CursorHeading    string                  `json:"cursor_heading,omitempty"`
+	CursorHeading     string                  `json:"cursor_heading,omitempty"`
+	CursorAutoShape   *bool                   `json:"cursor_auto_shape,omitempty"`
+	CursorActionBadge *bool                   `json:"cursor_action_badge,omitempty"`
 	ShowRipples      *bool                   `json:"show_ripples,omitempty"`
 	ClickStyle       string                  `json:"click_style,omitempty"`
 	ClickSFX         *bool                   `json:"click_sfx,omitempty"`

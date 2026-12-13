@@ -359,14 +359,62 @@ func (e *Evaluator) drawVectorCursor(
 		press = 1.0
 	}
 
-	sp := e.getCursorSprite(seg, stage.H)
+	sp := e.getCursorSprite(seg, pt.Shape, pt.ActionLabel, stage.H)
 	if sp == nil || sp.bm == nil {
 		return
 	}
+	scaleH := float32(max(float64(stage.H)/1080.0, 0.5))
+	cursorCol := ResolveCursorColor(seg)
 
-	// Optional smooth tapered Comet Trail flowing softly from the cursor's tail (zero harsh beads)
+	// 1. Cua Magnet Glow: soft 6px outset rounded luminous glow frame hugging target ui_bounds
+	if pt.MagnetRect != nil && pt.MagnetRect.Valid() && pt.MagnetGlow > 0.01 {
+		proj := ProjectFocusToFrame(
+			*pt.MagnetRect,
+			float64(seg.SourceWidth),
+			float64(seg.SourceHeight),
+			crop,
+			renderir.Rect{X: 0, Y: 0, W: float64(fr.W), H: float64(fr.H)},
+			0,
+		)
+		if proj.W > 2 && proj.H > 2 {
+			inflate := float32(6.0) * scaleH
+			mr := ui.Rect{
+				X: fr.X + float32(proj.X) - inflate,
+				Y: fr.Y + float32(proj.Y) - inflate,
+				W: float32(proj.W) + inflate*2,
+				H: float32(proj.H) + inflate*2,
+			}
+			rad := min(mr.H*0.28, 12.0*scaleH)
+			g := clamp01(pt.MagnetGlow * float64(clipAlpha))
+			p.Fill(mr, toUIColor(cursorCol, 0.08*g), rad)
+			p.Stroke(mr, toUIColor(cursorCol, 0.18*g), rad, 5.0*scaleH)
+			p.Stroke(mr, toUIColor(cursorCol, 0.72*g), rad, 1.5*scaleH)
+		}
+	}
+
+	// 2. Cua Speed Glow: radial aerodynamic aura trailing 0..18px behind cursor during high-speed glide
+	if pt.SpeedNorm > 0.06 && (pt.VelX != 0 || pt.VelY != 0) {
+		glowBM := e.getSpeedGlowBitmap(cursorCol)
+		if glowBM != nil {
+			off := float32(min(pt.SpeedNorm*18.0, 18.0)) * scaleH
+			gx := px - float32(pt.VelX)*off
+			gy := py - float32(pt.VelY)*off
+			r := float32(30.0+pt.SpeedNorm*13.0) * scaleH
+			ga := float32(min(pt.SpeedNorm*0.38, 0.38)) * alpha
+			if ga > 0.01 {
+				p.ImageRegion(
+					glowBM,
+					ui.Rect{X: 0, Y: 0, W: 128, H: 128},
+					ui.Rect{X: gx - r, Y: gy - r, W: r * 2, H: r * 2},
+					ui.ImageOptions{Tint: ui.RGBA(255, 255, 255, ga)},
+				)
+			}
+		}
+	}
+
+	// 3. Optional smooth tapered Comet Trail flowing softly from the cursor's tail (zero harsh beads)
 	if len(pt.Trail) > 0 {
-		trailCol := ResolveCursorColor(seg)
+		trailCol := cursorCol
 		srcW := float64(seg.SourceWidth)
 		srcH := float64(seg.SourceHeight)
 		tailOffX := float32(7.0)

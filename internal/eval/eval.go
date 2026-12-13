@@ -38,6 +38,7 @@ type Evaluator struct {
 	wallpaperCache map[wallpaperCacheKey]*ui.Bitmap
 	spotlightCache map[spotlightCacheKey]*ui.Bitmap
 	cursorCache    map[cursorSpriteKey]*cursorSprite
+	glowCache      map[uint32]*ui.Bitmap
 }
 
 func NewEvaluator(opts Options) (*Evaluator, error) {
@@ -54,6 +55,7 @@ func NewEvaluator(opts Options) (*Evaluator, error) {
 		wallpaperCache: make(map[wallpaperCacheKey]*ui.Bitmap),
 		spotlightCache: make(map[spotlightCacheKey]*ui.Bitmap),
 		cursorCache:    make(map[cursorSpriteKey]*cursorSprite),
+		glowCache:      make(map[uint32]*ui.Bitmap),
 	}, nil
 }
 

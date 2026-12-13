@@ -294,6 +294,8 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			if cursorHeading != "fixed" {
 				cursorHeading = "bank"
 			}
+			cursorAutoShape := resolveBoolFlag(node.Segment.CursorAutoShape, in.Project.CursorAutoShape, true)
+			cursorActionBadge := resolveBoolFlag(node.Segment.CursorActionBadge, in.Project.CursorActionBadge, false)
 			clickStyle := strings.ToLower(strings.TrimSpace(node.Segment.ClickStyle))
 			if clickStyle == "" {
 				clickStyle = strings.ToLower(strings.TrimSpace(in.Project.ClickStyle))
@@ -305,27 +307,29 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			}
 
 			segClip := &renderir.SegmentClip{
-				TakeID:          curTake.Manifest.ID,
-				TakeDir:         curTake.Dir,
-				SourcePath:      curTake.MediaPath(),
-				SourceKind:      curTake.Manifest.Source.Kind,
-				SourceWidth:     curTake.Manifest.Source.Width,
-				SourceHeight:    curTake.Manifest.Source.Height,
-				SourceInMs:      node.Segment.InMs,
-				PlaybackRate:    rate,
-				SpeedSegments:   speedSegs,
-				AccentColor:     accentColor,
-				FrameRect:       frameRect,
-				CornerRadius:    pack.Frame.CornerRadius,
-				Scale:           1.0,
-				PerspectiveTilt: resolveBoolFlag(node.Segment.PerspectiveTilt, in.Project.PerspectiveTilt, false),
-				CursorStyle:     cursorStyle,
-				CursorColor:     cursorColor,
-				CursorLabel:     cursorLabel,
-				CursorMotion:    cursorMotion,
-				CursorTrail:     cursorTrail,
-				CursorHeading:   cursorHeading,
-				ClickStyle:      clickStyle,
+				TakeID:            curTake.Manifest.ID,
+				TakeDir:           curTake.Dir,
+				SourcePath:        curTake.MediaPath(),
+				SourceKind:        curTake.Manifest.Source.Kind,
+				SourceWidth:       curTake.Manifest.Source.Width,
+				SourceHeight:      curTake.Manifest.Source.Height,
+				SourceInMs:        node.Segment.InMs,
+				PlaybackRate:      rate,
+				SpeedSegments:     speedSegs,
+				AccentColor:       accentColor,
+				FrameRect:         frameRect,
+				CornerRadius:      pack.Frame.CornerRadius,
+				Scale:             1.0,
+				PerspectiveTilt:   resolveBoolFlag(node.Segment.PerspectiveTilt, in.Project.PerspectiveTilt, false),
+				CursorStyle:       cursorStyle,
+				CursorColor:       cursorColor,
+				CursorLabel:       cursorLabel,
+				CursorMotion:      cursorMotion,
+				CursorTrail:       cursorTrail,
+				CursorHeading:     cursorHeading,
+				CursorAutoShape:   cursorAutoShape,
+				CursorActionBadge: cursorActionBadge,
+				ClickStyle:        clickStyle,
 			}
 
 			// Compile Telemetry -> Visuals (smoothed cursor, click ripples, keystroke HUD)

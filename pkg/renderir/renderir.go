@@ -100,13 +100,20 @@ type TrailPoint struct {
 }
 
 type CursorPoint struct {
-	Frame      int          `json:"frame"`
-	X          float64      `json:"x"`
-	Y          float64      `json:"y"`
-	Opacity    float64      `json:"opacity"`
-	PressScale float64      `json:"press_scale"`
-	HeadingRad float64      `json:"heading_rad,omitempty"`
-	Trail      []TrailPoint `json:"trail,omitempty"`
+	Frame       int                  `json:"frame"`
+	X           float64              `json:"x"`
+	Y           float64              `json:"y"`
+	Opacity     float64              `json:"opacity"`
+	PressScale  float64              `json:"press_scale"`
+	HeadingRad  float64              `json:"heading_rad,omitempty"`
+	SpeedNorm   float64              `json:"speed_norm,omitempty"`
+	VelX        float64              `json:"vel_x,omitempty"`
+	VelY        float64              `json:"vel_y,omitempty"`
+	Shape       string               `json:"shape,omitempty"`        // "arrow" | "pointer" | "text"
+	ActionLabel string               `json:"action_label,omitempty"` // "Click" | "Type" | "Scroll" | "Hover"
+	MagnetRect  *take.NormalizedRect `json:"magnet_rect,omitempty"`
+	MagnetGlow  float64              `json:"magnet_glow,omitempty"`
+	Trail       []TrailPoint         `json:"trail,omitempty"`
 }
 
 type ClickRipple struct {
@@ -144,8 +151,10 @@ type SegmentClip struct {
 	CursorLabel     string           `json:"cursor_label,omitempty"`
 	CursorMotion    string           `json:"cursor_motion,omitempty"`
 	CursorTrail     bool             `json:"cursor_trail,omitempty"`
-	CursorHeading   string           `json:"cursor_heading,omitempty"`
-	CursorTrack     []CursorPoint    `json:"cursor_track,omitempty"`
+	CursorHeading     string           `json:"cursor_heading,omitempty"`
+	CursorAutoShape   bool             `json:"cursor_auto_shape,omitempty"`
+	CursorActionBadge bool             `json:"cursor_action_badge,omitempty"`
+	CursorTrack       []CursorPoint    `json:"cursor_track,omitempty"`
 	ClickStyle      string           `json:"click_style,omitempty"`
 	ClickRipples    []ClickRipple    `json:"click_ripples,omitempty"`
 	KeystrokeHUDs []KeystrokeHUD   `json:"keystroke_huds,omitempty"`

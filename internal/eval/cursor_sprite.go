@@ -12,6 +12,7 @@ import (
 
 type cursorSpriteKey struct {
 	style  string
+	shape  string // "arrow" | "pointer" | "text"
 	r, g, b uint8
 	label  string
 	sizePx int // target dart height in output pixels (e.g. 32 at 1080p, 64 at 4K)
@@ -235,80 +236,208 @@ func buildCuaCursorContour(scale float64) [][2]float64 {
 	return out
 }
 
+// capsuleSDF computes signed distance from (px, py) to a capsule (line segment AB with radius r).
+func capsuleSDF(px, py, ax, ay, bx, by, r float64) float64 {
+	pax, pay := px-ax, py-ay
+	bax, bay := bx-ax, by-ay
+	lenSq := bax*bax + bay*bay
+	t := 0.0
+	if lenSq > 1e-12 {
+		t = (pax*bax + pay*bay) / lenSq
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+	}
+	return math.Hypot(pax-bax*t, pay-bay*t) - r
+}
+
+// roundBoxSDF computes signed distance from (px, py) to a centered rounded box.
+func roundBoxSDF(px, py, cx, cy, hw, hh, r float64) float64 {
+	qx := math.Abs(px-cx) - hw + r
+	qy := math.Abs(py-cy) - hh + r
+	dx := math.Max(qx, 0)
+	dy := math.Max(qy, 0)
+	return math.Min(math.Max(qx, qy), 0) + math.Hypot(dx, dy) - r
+}
+
+// pointerHandSDF evaluates a clean, rounded pointing-hand SDF with index fingertip anchored at (0, 0).
+func pointerHandSDF(px, py, s float64) float64 {
+	x := px / s
+	y := py / s
+	// Index finger pointing up, tip touching (0, 0)
+	d := capsuleSDF(x, y, 0.0, 2.2, 0.0, 12.0, 2.15)
+	// Middle, ring, pinky rounded knuckles
+	d = math.Min(d, capsuleSDF(x, y, 4.1, 8.8, 4.1, 13.6, 2.05))
+	d = math.Min(d, capsuleSDF(x, y, 7.9, 9.8, 7.9, 14.2, 1.95))
+	d = math.Min(d, capsuleSDF(x, y, 11.2, 11.4, 11.2, 15.2, 1.75))
+	// Thumb reaching smoothly left
+	d = math.Min(d, capsuleSDF(x, y, -4.8, 12.2, -1.0, 16.4, 2.05))
+	// Rounded palm & wrist cuff
+	d = math.Min(d, roundBoxSDF(x, y, 4.8, 16.4, 7.5, 4.6, 4.0))
+	d = math.Min(d, roundBoxSDF(x, y, 4.5, 20.6, 5.2, 2.0, 1.5))
+	return d * s
+}
+
+// textIBeamSDF evaluates a crisp serif I-beam text cursor SDF centered at (0, 0).
+func textIBeamSDF(px, py, s float64) float64 {
+	x := px / s
+	y := py / s
+	d := capsuleSDF(x, y, 0.0, -9.8, 0.0, 9.8, 1.1)
+	d = math.Min(d, capsuleSDF(x, y, -4.0, -10.0, 4.0, -10.0, 1.0))
+	d = math.Min(d, capsuleSDF(x, y, -4.0, 10.0, 4.0, 10.0, 1.0))
+	return d * s
+}
+
+// renderSpeedGlowBitmap builds a smooth 128x128 radial aura bitmap for Cua Speed Glow.
+func renderSpeedGlowBitmap(col theme.Color) *ui.Bitmap {
+	const sz = 128
+	img := image.NewRGBA(image.Rect(0, 0, sz, sz))
+	rf := float64(col.R) / 255.0
+	gf := float64(col.G) / 255.0
+	bf := float64(col.B) / 255.0
+	half := float64(sz) * 0.5
+	for y := 0; y < sz; y++ {
+		dy := (float64(y) + 0.5 - half) / half
+		rowOff := y * img.Stride
+		for x := 0; x < sz; x++ {
+			dx := (float64(x) + 0.5 - half) / half
+			r2 := dx*dx + dy*dy
+			if r2 >= 1.0 {
+				continue
+			}
+			// Silky Gaussian-cosine radial falloff
+			a := math.Exp(-r2*4.2) * (1.0 - r2)
+			o := rowOff + x*4
+			img.Pix[o+0] = uint8(math.Round(rf * a * 255.0))
+			img.Pix[o+1] = uint8(math.Round(gf * a * 255.0))
+			img.Pix[o+2] = uint8(math.Round(bf * a * 255.0))
+			img.Pix[o+3] = uint8(math.Round(a * 255.0))
+		}
+	}
+	return ui.NewBitmap(img)
+}
+
+func (e *Evaluator) getSpeedGlowBitmap(col theme.Color) *ui.Bitmap {
+	key := uint32(col.R)<<16 | uint32(col.G)<<8 | uint32(col.B)
+	e.mu.Lock()
+	bm := e.glowCache[key]
+	e.mu.Unlock()
+	if bm != nil {
+		return bm
+	}
+	bm = renderSpeedGlowBitmap(col)
+	e.mu.Lock()
+	if e.glowCache == nil {
+		e.glowCache = make(map[uint32]*ui.Bitmap, 8)
+	}
+	if len(e.glowCache) >= 16 {
+		clear(e.glowCache)
+	}
+	e.glowCache[key] = bm
+	e.mu.Unlock()
+	return bm
+}
+
 // renderCursorSprite builds a 4x4 (16 samples/px) supersampled crisp Cua (default), Figma,
-// or macOS cursor sprite with soft glow/shadow and optional 4x SDF collaborator label pill.
-func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx int) *cursorSprite {
+// or macOS cursor sprite — supporting "arrow", "pointer" (rounded hand), and "text" (I-beam)
+// shapes — with soft glow/shadow and optional 4x SDF collaborator/action label pill.
+func renderCursorSprite(style, shape string, fillCol theme.Color, label string, sizePx int) *cursorSprite {
 	if sizePx < 16 {
 		sizePx = 16
 	}
 	heightScale := float64(sizePx) / 32.0
 	isCua := style == "" || style == "cua"
+	if shape == "" {
+		shape = "arrow"
+	}
 
-	var verts [][2]float64
+	var sdfFn func(px, py float64) float64
+	var minVX, minVY, maxVX, maxVY float64
 	var strokeW float64
 	var pillAnchorX, pillAnchorY float64
 
-	if isCua {
-		// Cua official DISPLAY_SIZE = 42 on 128-unit canvas, scaled by heightScale
-		cuaScale := (42.0 / 128.0) * heightScale
-		verts = buildCuaCursorContour(cuaScale)
-		strokeW = 5.2 * cuaScale // Cua official 5/128 pure-white border (~1.7px at 1080p)
-		pillAnchorX = 56.0 * cuaScale
-		pillAnchorY = 54.0 * cuaScale
-	} else if style == "macos" {
-		designVerts := [][2]float64{
-			{0.0, 0.0},
-			{0.0, 21.5},
-			{5.1, 16.6},
-			{8.8, 24.4},
-			{12.0, 22.9},
-			{8.3, 15.1},
-			{15.4, 15.1},
-		}
-		designRadii := []float64{0.4, 0.6, 0.6, 0.7, 0.7, 0.6, 0.6}
-		unitScale := float64(sizePx) / 24.4
-		roundedDesign := buildRoundedContour(designVerts, designRadii, true)
-		verts = make([][2]float64, len(roundedDesign))
-		for i, v := range roundedDesign {
-			verts[i] = [2]float64{v[0] * unitScale, v[1] * unitScale}
-		}
-		strokeW = 2.0 * heightScale
-		pillAnchorX = 14.2 * unitScale
-		pillAnchorY = 13.8 * unitScale
-	} else {
-		// Warm, friendly rounded Figma asymmetric dart (apex strictly anchored at 0,0)
-		designVerts := [][2]float64{
-			{0.0, 0.0},
-			{5.5, 17.8},
-			{9.0, 11.6},
-			{16.4, 10.7},
-		}
-		designRadii := []float64{1.25, 2.20, 2.75, 2.20}
-		unitScale := float64(sizePx) / 17.8
-		roundedDesign := buildRoundedContour(designVerts, designRadii, true)
-		verts = make([][2]float64, len(roundedDesign))
-		for i, v := range roundedDesign {
-			verts[i] = [2]float64{v[0] * unitScale, v[1] * unitScale}
-		}
-		strokeW = 2.0 * heightScale
-		pillAnchorX = 14.2 * unitScale
-		pillAnchorY = 13.8 * unitScale
-	}
+	switch shape {
+	case "pointer":
+		handScale := 1.28 * heightScale // ~29px tall rounded pointing hand at 1080p
+		sdfFn = func(px, py float64) float64 { return pointerHandSDF(px, py, handScale) }
+		minVX, minVY = -7.5*handScale, -1.0*handScale
+		maxVX, maxVY = 14.0*handScale, 23.5*handScale
+		strokeW = 1.85 * heightScale
+		pillAnchorX = 14.5 * handScale
+		pillAnchorY = 17.5 * handScale
 
-	var minVX, minVY, maxVX, maxVY float64
-	for _, v := range verts {
-		if v[0] < minVX {
-			minVX = v[0]
+	case "text":
+		beamScale := 1.18 * heightScale // ~26px tall crisp I-beam at 1080p
+		sdfFn = func(px, py float64) float64 { return textIBeamSDF(px, py, beamScale) }
+		minVX, minVY = -6.0*beamScale, -12.0*beamScale
+		maxVX, maxVY = 6.0*beamScale, 12.0*beamScale
+		strokeW = 1.75 * heightScale
+		pillAnchorX = 9.0 * beamScale
+		pillAnchorY = 8.0 * beamScale
+
+	default: // "arrow"
+		var verts [][2]float64
+		if isCua {
+			cuaScale := (42.0 / 128.0) * heightScale
+			verts = buildCuaCursorContour(cuaScale)
+			strokeW = 5.2 * cuaScale
+			pillAnchorX = 56.0 * cuaScale
+			pillAnchorY = 54.0 * cuaScale
+		} else if style == "macos" {
+			designVerts := [][2]float64{
+				{0.0, 0.0},
+				{0.0, 21.5},
+				{5.1, 16.6},
+				{8.8, 24.4},
+				{12.0, 22.9},
+				{8.3, 15.1},
+				{15.4, 15.1},
+			}
+			designRadii := []float64{0.4, 0.6, 0.6, 0.7, 0.7, 0.6, 0.6}
+			unitScale := float64(sizePx) / 24.4
+			roundedDesign := buildRoundedContour(designVerts, designRadii, true)
+			verts = make([][2]float64, len(roundedDesign))
+			for i, v := range roundedDesign {
+				verts[i] = [2]float64{v[0] * unitScale, v[1] * unitScale}
+			}
+			strokeW = 2.0 * heightScale
+			pillAnchorX = 14.2 * unitScale
+			pillAnchorY = 13.8 * unitScale
+		} else {
+			designVerts := [][2]float64{
+				{0.0, 0.0},
+				{5.5, 17.8},
+				{9.0, 11.6},
+				{16.4, 10.7},
+			}
+			designRadii := []float64{1.25, 2.20, 2.75, 2.20}
+			unitScale := float64(sizePx) / 17.8
+			roundedDesign := buildRoundedContour(designVerts, designRadii, true)
+			verts = make([][2]float64, len(roundedDesign))
+			for i, v := range roundedDesign {
+				verts[i] = [2]float64{v[0] * unitScale, v[1] * unitScale}
+			}
+			strokeW = 2.0 * heightScale
+			pillAnchorX = 14.2 * unitScale
+			pillAnchorY = 13.8 * unitScale
 		}
-		if v[1] < minVY {
-			minVY = v[1]
+		for _, v := range verts {
+			if v[0] < minVX {
+				minVX = v[0]
+			}
+			if v[1] < minVY {
+				minVY = v[1]
+			}
+			if v[0] > maxVX {
+				maxVX = v[0]
+			}
+			if v[1] > maxVY {
+				maxVY = v[1]
+			}
 		}
-		if v[0] > maxVX {
-			maxVX = v[0]
-		}
-		if v[1] > maxVY {
-			maxVY = v[1]
-		}
+		sdfFn = func(px, py float64) float64 { return polySDF(px, py, verts) }
 	}
 
 	shadowDY := 2.0 * heightScale
@@ -317,14 +446,13 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	glowSpread := 0.0
 	if isCua {
 		shadowAlpha = 0.16
-		glowSpread = 9.0 * heightScale // Cua signature soft same-color aura
+		glowSpread = 9.0 * heightScale
 	}
 
 	pad := math.Ceil(strokeW + math.Max(shadowSigma*3.2+shadowDY, glowSpread) + 3.0)
 	tipX := pad - minVX
 	tipY := pad - minVY
 
-	// Optional 4x SDF collaborator label pill with 2x supersampled white text
 	var pillImg *image.RGBA
 	var pillOffX, pillOffY int
 	if label != "" {
@@ -344,14 +472,7 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 		}
 	}
 
-	// Translate vertices into sprite coordinates (exact tip at tipX, tipY)
-	sVerts := make([][2]float64, len(verts))
-	for i, v := range verts {
-		sVerts[i] = [2]float64{tipX + v[0], tipY + v[1]}
-	}
-
-	// Pass 1: 4x4 subpixel supersampling (16 samples/px) of exact polygon SDF
-	// Computes premultiplied foreground (fill + uniform pure-white stroke) and silhouette mask.
+	// Pass 1: 4x4 subpixel supersampling (16 samples/px) of exact analytical SDF
 	const ss = 4
 	const invSS = 1.0 / float64(ss)
 	const invSamples = 1.0 / float64(ss*ss)
@@ -366,24 +487,20 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	fillGf := float64(fillCol.G) / 255.0
 	fillBf := float64(fillCol.B) / 255.0
 
-	// Bounding box of dart + stroke to skip empty pixels
 	minX := max(int(math.Floor(tipX+minVX-strokeW-2)), 0)
 	maxX := min(int(math.Ceil(tipX+maxVX+strokeW+2)), w-1)
 	minY := max(int(math.Floor(tipY+minVY-strokeW-2)), 0)
 	maxY := min(int(math.Ceil(tipY+maxVY+strokeW+2)), h-1)
 
-	// Ultra-subtle tip bevel (~0.18px at 1080p) keeps tip razor-sharp without single-pixel harshness
-	innerShrink := 0.0
-
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
 			var accR, accG, accB, accA float64
 			for sy := 0; sy < ss; sy++ {
-				py := float64(y) + (float64(sy)+0.5)*invSS
+				py := float64(y) + (float64(sy)+0.5)*invSS - tipY
 				for sx := 0; sx < ss; sx++ {
-					px := float64(x) + (float64(sx)+0.5)*invSS
-					d := polySDF(px, py, sVerts)
-					if d <= innerShrink {
+					px := float64(x) + (float64(sx)+0.5)*invSS - tipX
+					d := sdfFn(px, py)
+					if d <= 0 {
 						accR += fillRf
 						accG += fillGf
 						accB += fillBf
@@ -726,13 +843,16 @@ func renderCursorLabelPill1x(label string, fillCol theme.Color, heightScale floa
 	return out
 }
 
-// getCursorSprite returns a cached 4x supersampled cursor sprite for the segment and output stage height.
-func (e *Evaluator) getCursorSprite(seg *renderir.SegmentClip, stageH float32) *cursorSprite {
+// getCursorSprite returns a cached 4x supersampled cursor sprite for the segment, shape, and label.
+func (e *Evaluator) getCursorSprite(seg *renderir.SegmentClip, shape, labelOverride string, stageH float32) *cursorSprite {
 	style := seg.CursorStyle
 	switch style {
 	case "cua", "figma", "macos":
 	default:
 		style = "cua"
+	}
+	if shape == "" {
+		shape = "arrow"
 	}
 	fillCol := ResolveCursorColor(seg)
 	if style == "macos" {
@@ -743,12 +863,22 @@ func (e *Evaluator) getCursorSprite(seg *renderir.SegmentClip, stageH float32) *
 		sizePx = 16
 	}
 
+	label := seg.CursorLabel
+	if labelOverride != "" {
+		if label != "" {
+			label = label + " · " + labelOverride
+		} else {
+			label = labelOverride
+		}
+	}
+
 	key := cursorSpriteKey{
 		style:  style,
+		shape:  shape,
 		r:      fillCol.R,
 		g:      fillCol.G,
 		b:      fillCol.B,
-		label:  seg.CursorLabel,
+		label:  label,
 		sizePx: sizePx,
 	}
 
@@ -759,12 +889,12 @@ func (e *Evaluator) getCursorSprite(seg *renderir.SegmentClip, stageH float32) *
 		return sp
 	}
 
-	sp = renderCursorSprite(style, fillCol, seg.CursorLabel, sizePx)
+	sp = renderCursorSprite(style, shape, fillCol, label, sizePx)
 	e.mu.Lock()
 	if e.cursorCache == nil {
 		e.cursorCache = make(map[cursorSpriteKey]*cursorSprite, 8)
 	}
-	if len(e.cursorCache) >= 32 {
+	if len(e.cursorCache) >= 64 {
 		clear(e.cursorCache)
 	}
 	e.cursorCache[key] = sp

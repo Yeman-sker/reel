@@ -21,6 +21,10 @@
   4. Pixel-accurate hover/active pill alignment (no drift onto neighbor controls).
 - Never report completion until every local 1:1 Retina crop is visually verified spotless.
 
+## Cursor Style, Kinematics & Pointer Effects Alignment
+
+- **Upstream alignment with `trycua/cua` (MIT)**: Reel's cursor geometry (`cursor_style: "cua"`, default), human-factors kinematics (`internal/cursormotion`, `signature_arc` / `spring_settle` / `magnetic` / `comet_swoop` / `adaptive`), multi-shape semantic cursors (`arrow` / `pointer` / `text`), and pointer visual effects (`Magnet Glow`, `Speed Glow`, `Comet Trail`, `4s Idle Float`) align uniformly with upstream [`trycua/cua`](https://github.com/trycua/cua) (`@trycua/cursor-motion`, MIT License). Retain MIT attribution when syncing or extending upstream cursor algorithms.
+
 ## Workspace Boundaries
 
 - Never modify `../mygo`, `../halcyon`, or user iCloud `HealthSync` data.

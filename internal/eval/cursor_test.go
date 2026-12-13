@@ -235,9 +235,95 @@ func TestCuaCursorContourHotspotAndDefaultColor(t *testing.T) {
 		t.Fatalf("expected Cua hotspot (55,30) mapped to (0,0), got %+v", contour[0])
 	}
 
-	// 3. Sprite generation for Cua default + label pill succeeds and caches cleanly
-	sp := renderCursorSprite("cua", CuaDefaultColor, "Reel", 32)
-	if sp == nil || sp.bm == nil || sp.w <= 32 || sp.h <= 32 {
-		t.Fatalf("unexpected Cua sprite: %+v", sp)
+	// 3. Sprite generation for Cua default + pointer + text + label pill succeeds and caches cleanly
+	for _, shape := range []string{"arrow", "pointer", "text"} {
+		sp := renderCursorSprite("cua", shape, CuaDefaultColor, "Reel", 32)
+		if sp == nil || sp.bm == nil || sp.w <= 24 || sp.h <= 24 {
+			t.Fatalf("unexpected Cua sprite (%s): %+v", shape, sp)
+		}
+	}
+}
+
+func TestCuaMagnetGlowSpeedGlowAndAutoShape(t *testing.T) {
+	tmp := t.TempDir()
+	takeDir := filepath.Join(tmp, "t-cua")
+	_ = os.MkdirAll(filepath.Join(takeDir, "media"), 0o755)
+	_ = os.MkdirAll(filepath.Join(takeDir, "telemetry"), 0o755)
+
+	srcImg := image.NewRGBA(image.Rect(0, 0, 1280, 720))
+	f, _ := os.Create(filepath.Join(takeDir, "media", "frame.png"))
+	_ = png.Encode(f, srcImg)
+	_ = f.Close()
+
+	_ = os.WriteFile(filepath.Join(takeDir, "manifest.json"), []byte(`{
+		"schema_version": 1, "id": "t-cua",
+		"source": {"kind": "image", "path": "media/frame.png", "width": 1280, "height": 720, "duration_ms": 3000, "fps_num": 60, "fps_den": 1}
+	}`), 0o644)
+	_ = os.WriteFile(filepath.Join(takeDir, "telemetry", "ui_bounds.json"), []byte(`[
+		{"id":"btn-go","tag":"button","role":"button","bounds":{"x":0.15,"y":0.10,"w":0.12,"h":0.06}},
+		{"id":"inp-search","tag":"input","role":"textbox","bounds":{"x":0.65,"y":0.10,"w":0.20,"h":0.06}}
+	]`), 0o644)
+	_ = os.WriteFile(filepath.Join(takeDir, "telemetry", "events.jsonl"), []byte(
+		`{"t_ms":100,"kind":"move","x":0.50,"y":0.60}`+"\n"+
+			`{"t_ms":800,"kind":"click","x":0.20,"y":0.13,"ui_bounds":{"x":0.15,"y":0.10,"w":0.12,"h":0.06}}`+"\n"+
+			`{"t_ms":1700,"kind":"click","x":0.75,"y":0.13,"ui_bounds":{"x":0.65,"y":0.10,"w":0.20,"h":0.06}}`+"\n"+
+			`{"t_ms":1900,"kind":"key","key":"H"}`+"\n",
+	), 0o644)
+
+	badgeOn := true
+	proj := &authoring.Project{
+		SchemaVersion:     authoring.SchemaVersion,
+		ID:                "cua-all-fx",
+		Title:             "Cua All FX",
+		CursorStyle:       "cua",
+		CursorMotion:      "signature_arc",
+		CursorActionBadge: &badgeOn,
+		Output:            authoring.OutputSpec{Width: 1280, Height: 720, FPSNum: 60, FPSDen: 1},
+		Takes:             map[string]string{"t": takeDir},
+		Composition: []authoring.Node{
+			{ID: "seg1", Kind: authoring.NodeSegment, DurationMs: 2600, Segment: &authoring.SegmentSpec{Take: "t"}},
+		},
+	}
+
+	res, err := compiler.Compile(context.Background(), compiler.CompileInput{Project: proj})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	seg := res.Timeline.Clips[0].Segment
+	var sawMagnet, sawSpeedGlow, sawPointer, sawText, sawClickBadge, sawTypeBadge bool
+	for _, pt := range seg.CursorTrack {
+		if pt.MagnetRect != nil && pt.MagnetGlow > 0.5 {
+			sawMagnet = true
+		}
+		if pt.SpeedNorm > 0.4 && (pt.VelX != 0 || pt.VelY != 0) {
+			sawSpeedGlow = true
+		}
+		if pt.Shape == "pointer" {
+			sawPointer = true
+		}
+		if pt.Shape == "text" {
+			sawText = true
+		}
+		if pt.ActionLabel == "Click" {
+			sawClickBadge = true
+		}
+		if pt.ActionLabel == "Type" {
+			sawTypeBadge = true
+		}
+	}
+	if !sawMagnet || !sawSpeedGlow || !sawPointer || !sawText || !sawClickBadge || !sawTypeBadge {
+		t.Fatalf("missing expected Cua features: magnet=%v speed=%v pointer=%v text=%v clickBadge=%v typeBadge=%v",
+			sawMagnet, sawSpeedGlow, sawPointer, sawText, sawClickBadge, sawTypeBadge)
+	}
+
+	ev, err := NewEvaluator(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Close()
+	for _, frame := range []int{24, 48, 80, 114} {
+		if _, err := ev.EvalFrame(context.Background(), res.Timeline, frame); err != nil {
+			t.Fatalf("EvalFrame(%d) failed: %v", frame, err)
+		}
 	}
 }
