@@ -140,10 +140,12 @@ func (d *DarwinCapturer) ListWindows(_ context.Context) ([]WindowInfo, error) {
 type darwinSession struct {
 	id        string
 	cfg       RecordConfig
+	targetPID int
 	bounds    Region
 	videoPath string
 	sckHandle unsafe.Pointer
 	telemetry *TelemetryRecorder
+	uiBounds  []take.UIElement
 	stopPoll  chan struct{}
 	pollDone  chan struct{}
 	mu        sync.Mutex
@@ -179,6 +181,7 @@ func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSe
 	var errBuf [512]C.char
 	var handle unsafe.Pointer
 	var bounds Region
+	var targetPID int
 
 	if cfg.Target.Region != nil && cfg.Target.Region.Valid() {
 		// Native ScreenCaptureKit display + sourceRect capture (zero UI popups)
@@ -205,6 +208,7 @@ func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSe
 			return nil, fmt.Errorf("capture: no window found matching target %+v", cfg.Target)
 		}
 		bounds = Region{X: win.X, Y: win.Y, W: win.W, H: win.H}
+		targetPID = win.PID
 		handle = C.reelSCKStartWindow(
 			C.uint32_t(win.WindowID),
 			cOutPath,
@@ -218,14 +222,25 @@ func (d *DarwinCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSe
 		return nil, fmt.Errorf("capture: ScreenCaptureKit start failed: %s", C.GoString(&errBuf[0]))
 	}
 
+	var startUI []take.UIElement
+	if targetPID > 0 {
+		if elems, trusted := CaptureAXUIElements(targetPID, bounds); trusted {
+			startUI = elems
+		} else {
+			fmt.Fprintf(os.Stderr, "reel: capture: macOS Accessibility permission not granted; skipping AXUIElement ui_bounds (video recording continues normally)\n")
+		}
+	}
+
 	started := time.Now()
 	sess := &darwinSession{
 		id:        fmt.Sprintf("rec-%d", started.UnixNano()),
 		cfg:       cfg,
+		targetPID: targetPID,
 		bounds:    bounds,
 		videoPath: videoPath,
 		sckHandle: handle,
 		telemetry: NewTelemetryRecorder(bounds, started),
+		uiBounds:  startUI,
 		stopPoll:  make(chan struct{}),
 		pollDone:  make(chan struct{}),
 	}
@@ -305,6 +320,14 @@ func (s *darwinSession) Stop(ctx context.Context) (*take.Bundle, error) {
 		return nil, fmt.Errorf("capture: recorded video missing %s: %w", s.videoPath, statErr)
 	}
 
+	var endUI []take.UIElement
+	if s.targetPID > 0 {
+		if elems, trusted := CaptureAXUIElements(s.targetPID, s.bounds); trusted {
+			endUI = elems
+		}
+	}
+	mergedUI := MergeUIElements(s.uiBounds, endUI)
+
 	events, markers := s.telemetry.Snapshot()
-	return FinalizeTakeBundle(ctx, s.cfg, s.videoPath, events, markers)
+	return FinalizeTakeBundleWithUI(ctx, s.cfg, s.videoPath, events, markers, mergedUI)
 }

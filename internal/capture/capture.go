@@ -82,6 +82,7 @@ type RecordConfig struct {
 	FPS      int               `json:"fps,omitempty"`
 	Duration time.Duration     `json:"duration,omitempty"`
 	Product  *take.ProductMeta `json:"product,omitempty"`
+	Actions  []ActionStep      `json:"actions,omitempty"`
 }
 
 type MarkMeta struct {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"net"
@@ -165,6 +166,11 @@ func (c *cdpClient) Close() error {
 	return c.ws.Close()
 }
 
+type capturedFrame struct {
+	t   time.Duration
+	img *image.RGBA
+}
+
 type webSession struct {
 	id         string
 	cfg        RecordConfig
@@ -175,10 +181,16 @@ type webSession struct {
 	profileDir string
 	telemetry  *TelemetryRecorder
 	uiBounds   []take.UIElement
+	uiMu       sync.Mutex
 	stopCh     chan struct{}
 	doneCh     chan struct{}
-	frames     []*image.RGBA
+	scriptDone chan struct{}
+	scriptErr  error
+	curX       float64
+	curY       float64
+	frames     []capturedFrame
 	frameMu    sync.Mutex
+	opMu       sync.Mutex
 	mu         sync.Mutex
 	stopped    bool
 	startedAt  time.Time
@@ -303,11 +315,277 @@ func (w *WebCapturer) Start(ctx context.Context, cfg RecordConfig) (CaptureSessi
 		uiBounds:   uiBounds,
 		stopCh:     make(chan struct{}),
 		doneCh:     make(chan struct{}),
+		scriptDone: make(chan struct{}),
+		curX:       float64(vpW) * 0.5,
+		curY:       float64(vpH) * 0.5,
 		startedAt:  started,
 	}
 
 	go sess.captureLoop()
+	if len(cfg.Actions) > 0 {
+		go sess.runActionScript(cfg.Actions)
+	} else {
+		close(sess.scriptDone)
+	}
 	return sess, nil
+}
+
+func (s *webSession) WaitScript(done <-chan struct{}) error {
+	select {
+	case <-s.scriptDone:
+		return s.scriptErr
+	case <-done:
+		return context.Canceled
+	}
+}
+
+func (s *webSession) sleepOrStop(d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-s.stopCh:
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (s *webSession) resolveActionTarget(ctx context.Context, st ActionStep) (px, py float64, uiRect *take.NormalizedRect, err error) {
+	vpW := s.bounds.W
+	vpH := s.bounds.H
+	if strings.TrimSpace(st.Selector) != "" {
+		selJSON, _ := json.Marshal(st.Selector)
+		expr := fmt.Sprintf(`(() => {
+			const el = document.querySelector(%s);
+			if (!el) return null;
+			el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+			const r = el.getBoundingClientRect();
+			return {x: r.left, y: r.top, w: r.width, h: r.height};
+		})()`, string(selJSON))
+		raw, callErr := s.cdp.Call(ctx, "Runtime.evaluate", map[string]any{
+			"expression":    expr,
+			"returnByValue": true,
+		})
+		if callErr != nil {
+			return 0, 0, nil, callErr
+		}
+		var env struct {
+			Result struct {
+				Value *struct {
+					X float64 `json:"x"`
+					Y float64 `json:"y"`
+					W float64 `json:"w"`
+					H float64 `json:"h"`
+				} `json:"value"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(raw, &env) == nil && env.Result.Value != nil && env.Result.Value.W > 0 && env.Result.Value.H > 0 {
+			v := env.Result.Value
+			nr := take.NormalizedRect{
+				X: v.X / vpW,
+				Y: v.Y / vpH,
+				W: v.W / vpW,
+				H: v.H / vpH,
+			}.Clamp()
+			if nr.Valid() {
+				uiRect = &nr
+			}
+			return v.X + v.W*0.5, v.Y + v.H*0.5, uiRect, nil
+		}
+		if st.X == nil || st.Y == nil {
+			return 0, 0, nil, fmt.Errorf("capture: selector %q not found", st.Selector)
+		}
+	}
+	if st.X != nil && st.Y != nil {
+		return clamp01(*st.X) * vpW, clamp01(*st.Y) * vpH, nil, nil
+	}
+	return s.curX, s.curY, nil, nil
+}
+
+func (s *webSession) smoothMoveTo(ctx context.Context, dstX, dstY float64, dur time.Duration) bool {
+	if dur <= 0 {
+		dur = 240 * time.Millisecond
+	}
+	steps := max(int(dur/(20*time.Millisecond)), 6)
+	startX, startY := s.curX, s.curY
+	stepDur := dur / time.Duration(steps)
+	for i := 1; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		// Smoothstep ease for natural human pointer glide
+		ease := t * t * (3 - 2*t)
+		nx := startX + (dstX-startX)*ease
+		ny := startY + (dstY-startY)*ease
+		_, _ = s.cdp.Call(ctx, "Input.dispatchMouseEvent", map[string]any{
+			"type": "mouseMoved",
+			"x":    nx,
+			"y":    ny,
+		})
+		s.telemetry.RecordEventAt(time.Now(), nx, ny, take.EventMove, "", "", nil)
+		s.curX, s.curY = nx, ny
+		if !s.sleepOrStop(stepDur) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *webSession) runActionScript(steps []ActionStep) {
+	defer close(s.scriptDone)
+	// Brief settle so initial frame is captured cleanly before first action.
+	if !s.sleepOrStop(180 * time.Millisecond) {
+		return
+	}
+
+	for _, st := range steps {
+		callCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		switch st.Action {
+		case ActionWait:
+			ms := st.Ms
+			if ms <= 0 {
+				ms = st.DurationMs
+			}
+			cancel()
+			if !s.sleepOrStop(time.Duration(ms) * time.Millisecond) {
+				return
+			}
+			continue
+
+		case ActionHover:
+			px, py, _, err := s.resolveActionTarget(callCtx, st)
+			if err == nil {
+				dur := time.Duration(st.DurationMs) * time.Millisecond
+				if dur <= 0 {
+					dur = 260 * time.Millisecond
+				}
+				if !s.smoothMoveTo(callCtx, px, py, dur) {
+					cancel()
+					return
+				}
+			} else {
+				s.scriptErr = err
+			}
+
+		case ActionClick:
+			px, py, uiRect, err := s.resolveActionTarget(callCtx, st)
+			if err == nil {
+				dur := time.Duration(st.DurationMs) * time.Millisecond
+				if dur <= 0 {
+					dur = 220 * time.Millisecond
+				}
+				if !s.smoothMoveTo(callCtx, px, py, dur) {
+					cancel()
+					return
+				}
+				s.opMu.Lock()
+				_, _ = s.cdp.Call(callCtx, "Input.dispatchMouseEvent", map[string]any{
+					"type":       "mousePressed",
+					"x":          px,
+					"y":          py,
+					"button":     "left",
+					"buttons":    1,
+					"clickCount": 1,
+				})
+				s.telemetry.RecordEventAt(time.Now(), px, py, take.EventClick, "left", "", uiRect)
+				if !s.sleepOrStop(50 * time.Millisecond) {
+					s.opMu.Unlock()
+					cancel()
+					return
+				}
+				_, _ = s.cdp.Call(callCtx, "Input.dispatchMouseEvent", map[string]any{
+					"type":       "mouseReleased",
+					"x":          px,
+					"y":          py,
+					"button":     "left",
+					"buttons":    0,
+					"clickCount": 1,
+				})
+				s.opMu.Unlock()
+				if !s.sleepOrStop(140 * time.Millisecond) {
+					cancel()
+					return
+				}
+				s.captureNow()
+			} else {
+				s.scriptErr = err
+			}
+
+		case ActionType:
+			if strings.TrimSpace(st.Selector) != "" {
+				if px, py, uiRect, err := s.resolveActionTarget(callCtx, st); err == nil {
+					if !s.smoothMoveTo(callCtx, px, py, 160*time.Millisecond) {
+						cancel()
+						return
+					}
+					s.opMu.Lock()
+					_, _ = s.cdp.Call(callCtx, "Input.dispatchMouseEvent", map[string]any{
+						"type": "mousePressed", "x": px, "y": py, "button": "left", "buttons": 1, "clickCount": 1,
+					})
+					_, _ = s.cdp.Call(callCtx, "Input.dispatchMouseEvent", map[string]any{
+						"type": "mouseReleased", "x": px, "y": py, "button": "left", "buttons": 0, "clickCount": 1,
+					})
+					s.opMu.Unlock()
+					s.telemetry.RecordEventAt(time.Now(), px, py, take.EventClick, "left", "", uiRect)
+				}
+			}
+			for _, r := range st.Text {
+				ch := string(r)
+				s.opMu.Lock()
+				_, _ = s.cdp.Call(callCtx, "Input.dispatchKeyEvent", map[string]any{
+					"type": "keyDown", "text": ch, "key": ch,
+				})
+				_, _ = s.cdp.Call(callCtx, "Input.dispatchKeyEvent", map[string]any{
+					"type": "keyUp", "key": ch,
+				})
+				s.opMu.Unlock()
+				s.telemetry.RecordEventAt(time.Now(), s.curX, s.curY, take.EventKey, "", ch, nil)
+				if !s.sleepOrStop(55 * time.Millisecond) {
+					cancel()
+					return
+				}
+			}
+			s.captureNow()
+
+		case ActionScroll:
+			dur := time.Duration(st.DurationMs) * time.Millisecond
+			if dur <= 0 {
+				dur = 350 * time.Millisecond
+			}
+			nSteps := max(int(dur/(35*time.Millisecond)), 6)
+			stepDY := st.DY / float64(nSteps)
+			stepDur := dur / time.Duration(nSteps)
+			for i := 0; i < nSteps; i++ {
+				_, _ = s.cdp.Call(callCtx, "Input.dispatchMouseEvent", map[string]any{
+					"type":   "mouseWheel",
+					"x":      s.curX,
+					"y":      s.curY,
+					"deltaX": 0,
+					"deltaY": stepDY,
+				})
+				s.telemetry.RecordEventAt(time.Now(), s.curX, s.curY, take.EventScroll, "", "", nil)
+				if !s.sleepOrStop(stepDur) {
+					cancel()
+					return
+				}
+			}
+
+		case ActionMark:
+			s.telemetry.MarkAt(time.Now(), st.Label, MarkMeta{Note: st.Note})
+			// Refresh DOM ui_bounds snapshot at each semantic mark!
+			if freshUI := extractDOMBounds(callCtx, s.cdp, s.cfg.Target.Selectors); len(freshUI) > 0 {
+				s.uiMu.Lock()
+				s.uiBounds = MergeUIElements(s.uiBounds, freshUI)
+				s.uiMu.Unlock()
+			}
+			s.captureNow()
+		}
+		cancel()
+	}
+	// Small tail hold so the final UI state settles cleanly in video.
+	_ = s.sleepOrStop(260 * time.Millisecond)
+	s.captureNow()
 }
 
 func (s *webSession) ID() string     { return s.id }
@@ -317,50 +595,56 @@ func (s *webSession) Mark(label string, meta MarkMeta) (take.Marker, error) {
 	return s.telemetry.MarkAt(time.Now(), label, meta), nil
 }
 
+func (s *webSession) captureNow() {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+
+	callCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	captureT := time.Since(s.startedAt)
+	raw, err := s.cdp.Call(callCtx, "Page.captureScreenshot", map[string]any{
+		"format":  "jpeg",
+		"quality": 90,
+	})
+	if err != nil {
+		return
+	}
+	var resp struct {
+		Data string `json:"data"`
+	}
+	if json.Unmarshal(raw, &resp) != nil || resp.Data == "" {
+		return
+	}
+	imgBytes, err := base64.StdEncoding.DecodeString(resp.Data)
+	if err != nil {
+		return
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(imgBytes))
+	if err != nil {
+		return
+	}
+	b := decoded.Bounds()
+	rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(rgba, rgba.Bounds(), decoded, b.Min, draw.Src)
+
+	s.frameMu.Lock()
+	s.frames = append(s.frames, capturedFrame{t: captureT, img: rgba})
+	s.frameMu.Unlock()
+}
+
 func (s *webSession) captureLoop() {
 	defer close(s.doneCh)
-	ticker := time.NewTicker(100 * time.Millisecond) // 10 Hz crisp headless sampling
+	interval := 120 * time.Millisecond
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	captureOne := func() {
-		callCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		raw, err := s.cdp.Call(callCtx, "Page.captureScreenshot", map[string]any{
-			"format": "png",
-		})
-		if err != nil {
-			return
-		}
-		var resp struct {
-			Data string `json:"data"`
-		}
-		if json.Unmarshal(raw, &resp) != nil || resp.Data == "" {
-			return
-		}
-		pngBytes, err := base64.StdEncoding.DecodeString(resp.Data)
-		if err != nil {
-			return
-		}
-		decoded, _, err := image.Decode(bytes.NewReader(pngBytes))
-		if err != nil {
-			return
-		}
-		b := decoded.Bounds()
-		rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		draw.Draw(rgba, rgba.Bounds(), decoded, b.Min, draw.Src)
-
-		s.frameMu.Lock()
-		s.frames = append(s.frames, rgba)
-		s.frameMu.Unlock()
-	}
-
-	captureOne()
+	s.captureNow()
 	for {
 		select {
 		case <-s.stopCh:
 			return
 		case <-ticker.C:
-			captureOne()
+			s.captureNow()
 		}
 	}
 }
@@ -400,13 +684,17 @@ func (s *webSession) Stop(ctx context.Context) (*take.Bundle, error) {
 		return nil, err
 	}
 
+	s.uiMu.Lock()
+	uiSnap := append([]take.UIElement(nil), s.uiBounds...)
+	s.uiMu.Unlock()
+
 	events, markers := s.telemetry.Snapshot()
-	return FinalizeTakeBundleWithUI(ctx, s.cfg, s.videoPath, events, markers, s.uiBounds)
+	return FinalizeTakeBundleWithUI(ctx, s.cfg, s.videoPath, events, markers, uiSnap)
 }
 
-func encodeFramesToMOV(ctx context.Context, frames []*image.RGBA, dur time.Duration, outPath string) error {
-	w := frames[0].Bounds().Dx()
-	h := frames[0].Bounds().Dy()
+func encodeFramesToMOV(ctx context.Context, frames []capturedFrame, dur time.Duration, outPath string) error {
+	w := frames[0].img.Bounds().Dx()
+	h := frames[0].img.Bounds().Dy()
 	// H.264 requires even dimensions
 	if w%2 != 0 {
 		w--
@@ -445,12 +733,13 @@ func encodeFramesToMOV(ctx context.Context, frames []*image.RGBA, dur time.Durat
 	}
 
 	rowBytes := w * 4
+	srcIdx := 0
 	for i := 0; i < totalOut; i++ {
-		srcIdx := i * len(frames) / totalOut
-		if srcIdx >= len(frames) {
-			srcIdx = len(frames) - 1
+		outT := time.Duration(float64(i) / float64(fps) * float64(time.Second))
+		for srcIdx+1 < len(frames) && frames[srcIdx+1].t <= outT {
+			srcIdx++
 		}
-		img := frames[srcIdx]
+		img := frames[srcIdx].img
 		if img.Stride == rowBytes && img.Bounds().Dy() == h {
 			if _, err := stdin.Write(img.Pix); err != nil {
 				break

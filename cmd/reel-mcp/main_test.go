@@ -108,7 +108,7 @@ func TestMCPStdioJSONRPCFlow(t *testing.T) {
 		t.Fatalf("got %d responses, want %d:\n%s", len(lines), len(reqs), outBuf.String())
 	}
 
-	// Check tools/list exposes all 11 expected tools
+	// Check tools/list exposes all 12 expected tools (including reel_analyze_take)
 	var listResp struct {
 		Result struct {
 			Tools []toolDef `json:"tools"`
@@ -117,8 +117,8 @@ func TestMCPStdioJSONRPCFlow(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list response: %v", err)
 	}
-	if len(listResp.Result.Tools) != 11 {
-		t.Fatalf("got %d tools, want 11", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 12 {
+		t.Fatalf("got %d tools, want 12", len(listResp.Result.Tools))
 	}
 
 	// Check reel_preview_sheet actually generated the PNG

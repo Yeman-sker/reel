@@ -34,6 +34,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdIngest(ctx, args[1:])
 	case "inspect":
 		return cmdInspect(args[1:])
+	case "analyze":
+		return cmdAnalyze(ctx, args[1:])
 	case "compile":
 		return cmdCompile(ctx, args[1:])
 	case "preview-sheet":
@@ -147,6 +149,32 @@ func cmdInspect(args []string) error {
 	fmt.Printf("Telemetry: %d events, %d markers\n", summary.EventCount, summary.MarkerCount)
 	if summary.ContactSheet != "" {
 		fmt.Printf("Contact sheet: %s\n", summary.ContactSheet)
+	}
+	return nil
+}
+
+func cmdAnalyze(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "output structured JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return err
+	}
+	pos := fs.Args()
+	if len(pos) < 2 || pos[0] != "take" {
+		return fmt.Errorf("usage: reel analyze take <take-dir> [--json]")
+	}
+	analysis, err := engine.AnalyzeTake(ctx, pos[1])
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(analysis)
+	}
+	fmt.Printf("Take Analysis: %s (%dms, %d sampled frames)\n", analysis.TakeID, analysis.DurationMs, analysis.SampledFrames)
+	fmt.Printf("  idle_spans: %d, scene_cuts: %d, hotspots: %d, highlights: %d\n",
+		len(analysis.IdleSpans), len(analysis.SceneCuts), len(analysis.Hotspots), len(analysis.Highlights))
+	if analysis.AnalysisPath != "" {
+		fmt.Printf("  saved -> %s\n", analysis.AnalysisPath)
 	}
 	return nil
 }
@@ -301,7 +329,8 @@ func cmdRecord(ctx context.Context, args []string) error {
 	cdpWS := fs.String("cdp-ws", "", "existing Chrome DevTools Protocol WebSocket URL")
 	viewportStr := fs.String("viewport", "1440x900", "Web capture viewport WxH (e.g. 1440x900)")
 	selectorsStr := fs.String("selectors", "", "comma-separated CSS selectors to include in ui_bounds.json")
-	durationStr := fs.String("duration", "5s", "recording duration (e.g. 5s, 10s)")
+	scriptPath := fs.String("script", "", "declarative ActionScript JSON file for automated Web/CDP recording")
+	durationStr := fs.String("duration", "", "recording duration (e.g. 5s, 10s; optional when --script is set)")
 	outDir := fs.String("out", "", "output Take Bundle directory")
 	id := fs.String("id", "", "optional take id")
 	prodID := fs.String("product-id", "", "optional product id")
@@ -314,11 +343,25 @@ func cmdRecord(ctx context.Context, args []string) error {
 		return err
 	}
 	if *outDir == "" {
-		return fmt.Errorf("usage: reel record [--app <name> | --region x,y,w,h] --duration 5s --out <take-dir> [--json]")
+		return fmt.Errorf("usage: reel record [--app <name> | --region x,y,w,h | --url <url>] [--script <actions.json>] [--duration 5s] --out <take-dir> [--json]")
 	}
-	dur, err := time.ParseDuration(*durationStr)
-	if err != nil || dur <= 0 {
-		return fmt.Errorf("invalid --duration %q: %w", *durationStr, err)
+	var actions []capture.ActionStep
+	if strings.TrimSpace(*scriptPath) != "" {
+		var err error
+		actions, err = capture.LoadActionScript(*scriptPath)
+		if err != nil {
+			return err
+		}
+	}
+	var dur time.Duration
+	if strings.TrimSpace(*durationStr) != "" {
+		var err error
+		dur, err = time.ParseDuration(*durationStr)
+		if err != nil || dur <= 0 {
+			return fmt.Errorf("invalid --duration %q: %w", *durationStr, err)
+		}
+	} else if len(actions) == 0 {
+		dur = 5 * time.Second
 	}
 
 	target := capture.RecordTarget{
@@ -369,6 +412,7 @@ func cmdRecord(ctx context.Context, args []string) error {
 		Target:   target,
 		Duration: dur,
 		Product:  prod,
+		Actions:  actions,
 	})
 	if err != nil {
 		if *asJSON && capture.IsPermissionError(err) {

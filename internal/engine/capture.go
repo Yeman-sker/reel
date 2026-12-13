@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"reel/internal/analyze"
 	"reel/internal/capture"
 	"reel/pkg/renderir"
 	"reel/pkg/take"
@@ -62,7 +63,8 @@ func Record(ctx context.Context, cfg capture.RecordConfig) (*RecordStopResponse,
 }
 
 func RecordWith(ctx context.Context, cap capture.Capturer, cfg capture.RecordConfig) (*RecordStopResponse, error) {
-	if cfg.Duration <= 0 {
+	hasScript := len(cfg.Actions) > 0
+	if cfg.Duration <= 0 && !hasScript {
 		cfg.Duration = 5 * time.Second
 	}
 	sess, err := cap.Start(ctx, cfg)
@@ -70,14 +72,27 @@ func RecordWith(ctx context.Context, cap capture.Capturer, cfg capture.RecordCon
 		return nil, err
 	}
 
-	timer := time.NewTimer(cfg.Duration)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
+	if hasScript {
+		if sw, ok := sess.(capture.ScriptWaiter); ok {
+			_ = sw.WaitScript(ctx.Done())
+		} else if cfg.Duration > 0 {
+			timer := time.NewTimer(cfg.Duration)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+			case <-timer.C:
+			}
+		}
+	} else {
+		timer := time.NewTimer(cfg.Duration)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+		}
 	}
 
-	stopTimeout := max(cfg.Duration+15*time.Second, 20*time.Second)
+	stopTimeout := max(cfg.Duration+15*time.Second, 25*time.Second)
 	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
 	bundle, err := sess.Stop(stopCtx)
@@ -89,6 +104,11 @@ func RecordWith(ctx context.Context, cap capture.Capturer, cfg capture.RecordCon
 		Bundle:      bundle.Summary(),
 		Diagnostics: []renderir.Diagnostic{},
 	}, nil
+}
+
+// AnalyzeTake runs smart activity analysis (frame diff idle_spans/scene_cuts + hotspot clustering + highlights).
+func AnalyzeTake(ctx context.Context, takeDir string) (*analyze.TakeAnalysis, error) {
+	return analyze.AnalyzeTake(ctx, takeDir)
 }
 
 // SessionManager tracks active live capture sessions for agent start/mark/stop workflows.

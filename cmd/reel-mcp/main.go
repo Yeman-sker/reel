@@ -207,6 +207,15 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return engine.InspectTake(a.Dir)
 
+	case "reel_analyze_take":
+		var a struct {
+			Dir string `json:"dir"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return nil, err
+		}
+		return engine.AnalyzeTake(ctx, a.Dir)
+
 	case "reel_compile":
 		var a struct {
 			ProjectPath string `json:"project_path"`
@@ -263,12 +272,18 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Region    *capture.Region   `json:"region"`
 			URL       string            `json:"url"`
 			CDPWS     string            `json:"cdp_ws"`
-			Viewport  string            `json:"viewport"`
-			Selectors []string          `json:"selectors"`
-			Product   *take.ProductMeta `json:"product"`
+			Viewport  string               `json:"viewport"`
+			Selectors []string             `json:"selectors"`
+			Actions   []capture.ActionStep `json:"actions"`
+			Product   *take.ProductMeta    `json:"product"`
 		}
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return nil, err
+		}
+		if len(a.Actions) > 0 {
+			if err := capture.ValidateActionSteps(a.Actions); err != nil {
+				return nil, err
+			}
 		}
 		var vw, vh int
 		if a.Viewport != "" {
@@ -294,6 +309,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 				Selectors: a.Selectors,
 			},
 			Product: a.Product,
+			Actions: a.Actions,
 		})
 
 	case "reel_record_mark":
@@ -350,6 +366,9 @@ func toolCatalog() []toolDef {
 		{Name: "reel_inspect_take", Description: "Inspect Take Bundle manifest, telemetry summary, and contact-sheet path.", InputSchema: obj(map[string]any{
 			"dir": str("Take Bundle directory path"),
 		}, "dir")},
+		{Name: "reel_analyze_take", Description: "Analyze a Take Bundle (frame-diff idle_spans & scene_cuts, telemetry hotspots matched to ui_bounds, and ranked highlights) and persist telemetry/analysis.json.", InputSchema: obj(map[string]any{
+			"dir": str("Take Bundle directory path"),
+		}, "dir")},
 		{Name: "reel_compile", Description: "Dry-run compile project.reel.json into deterministic Render IR and diagnostics.", InputSchema: obj(map[string]any{
 			"project_path": str("Path to project.reel.json"),
 		}, "project_path")},
@@ -368,7 +387,7 @@ func toolCatalog() []toolDef {
 			"codec":        str("Optional codec (default h264_videotoolbox)"),
 			"bitrate":      str("Optional video bitrate (default 14M)"),
 		}, "project_path", "out_path")},
-		{Name: "reel_record_start", Description: "Start a zero-disturbance ScreenCaptureKit (background window/region) or headless Web/CDP capture session with telemetry & ui_bounds.", InputSchema: obj(map[string]any{
+		{Name: "reel_record_start", Description: "Start a zero-disturbance ScreenCaptureKit (background window/region) or headless Web/CDP capture session with telemetry, AX/DOM ui_bounds, and optional ActionScript.", InputSchema: obj(map[string]any{
 			"out_dir":   str("Destination Take Bundle directory"),
 			"take_id":   str("Optional take id"),
 			"window_id": map[string]any{"type": "integer", "description": "Optional target macOS window_id"},
@@ -377,6 +396,7 @@ func toolCatalog() []toolDef {
 			"url":       str("Optional target Web URL for headless Chrome/CDP capture"),
 			"cdp_ws":    str("Optional existing Chrome DevTools WebSocket URL"),
 			"viewport":  str("Optional Web viewport WxH (default 1440x900)"),
+			"actions":   map[string]any{"type": "array", "description": "Optional declarative ActionScript steps (wait, hover, click, type, scroll, mark)"},
 		}, "out_dir")},
 		{Name: "reel_record_mark", Description: "Insert a live semantic marker during an active recording session.", InputSchema: obj(map[string]any{
 			"session_id": str("Active recording session id"),
