@@ -671,27 +671,42 @@ func compileTelemetryVisuals(
 		}
 	}
 
-	// 3. Keystroke HUD pills (merge short-interval bursts <= 350ms, display ~900ms)
+	// 3. Keystroke HUDs: merge rapid plain typing bursts into one typing pill,
+	//    while keeping discrete shortcuts/special keys as crisp independent keycap groups.
 	if showKeystrokes && len(keyEvs) > 0 {
-		mergeGap := max(fps.MsToFrame(350), 4)
-		hudDur := max(fps.MsToFrame(900), 12)
+		mergeGap := max(fps.MsToFrame(420), 6)
+		hudDur := max(fps.MsToFrame(950), 14)
+		lastKeyFrame := -1
+		isPlainChar := func(s string) bool {
+			r := []rune(s)
+			if len(r) != 1 {
+				return false
+			}
+			ch := r[0]
+			return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_' || ch == '/' || ch == '@'
+		}
 		for _, ke := range keyEvs {
 			keyLabel := strings.TrimSpace(ke.ev.Key)
-			if n := len(seg.KeystrokeHUDs); n > 0 {
+			if keyLabel == "" {
+				continue
+			}
+			if n := len(seg.KeystrokeHUDs); n > 0 && lastKeyFrame >= 0 && ke.outFrame-lastKeyFrame <= mergeGap {
 				prev := &seg.KeystrokeHUDs[n-1]
-				if ke.outFrame-prev.StartFrame <= mergeGap {
-					if !strings.HasSuffix(prev.Keys, keyLabel) {
-						prev.Keys = prev.Keys + "  " + keyLabel
-					}
-					prev.EndFrame = min(ke.outFrame+hudDur, endFrame)
-					continue
+				if isPlainChar(keyLabel) && isPlainChar(string([]rune(prev.Keys)[0])) && !strings.ContainsAny(prev.Keys, "⌘⇧⌥⌃+ ") {
+					prev.Keys += keyLabel
+				} else if !strings.HasSuffix(prev.Keys, keyLabel) {
+					prev.Keys = prev.Keys + "  " + keyLabel
 				}
+				prev.EndFrame = min(ke.outFrame+hudDur, endFrame)
+				lastKeyFrame = ke.outFrame
+				continue
 			}
 			seg.KeystrokeHUDs = append(seg.KeystrokeHUDs, renderir.KeystrokeHUD{
 				StartFrame: ke.outFrame,
 				EndFrame:   min(ke.outFrame+hudDur, endFrame),
 				Keys:       keyLabel,
 			})
+			lastKeyFrame = ke.outFrame
 		}
 	}
 }
