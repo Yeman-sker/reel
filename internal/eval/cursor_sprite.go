@@ -126,8 +126,77 @@ func gaussianBlurMask(src []float64, w, h int, sigma float64) []float64 {
 	return out
 }
 
+// buildRoundedContour subdivides a closed polygon's corners with smooth quadratic
+// Bézier fillets (per-vertex radii) and optionally shifts the contour so vertex 0's
+// rounded apex sits strictly at (0, 0).
+func buildRoundedContour(verts [][2]float64, radii []float64, anchorApex0 bool) [][2]float64 {
+	n := len(verts)
+	if n < 3 {
+		return verts
+	}
+	const segsPerCorner = 8
+	out := make([][2]float64, 0, n*(segsPerCorner+2))
+	var apex0 [2]float64
+	hasApex0 := false
+
+	for i := 0; i < n; i++ {
+		prev := verts[(i-1+n)%n]
+		curr := verts[i]
+		next := verts[(i+1)%n]
+
+		r := 0.0
+		if i < len(radii) {
+			r = radii[i]
+		}
+		dx1, dy1 := prev[0]-curr[0], prev[1]-curr[1]
+		len1 := math.Hypot(dx1, dy1)
+		dx2, dy2 := next[0]-curr[0], next[1]-curr[1]
+		len2 := math.Hypot(dx2, dy2)
+
+		if r <= 0.01 || len1 <= 0.01 || len2 <= 0.01 {
+			if i == 0 {
+				apex0 = curr
+				hasApex0 = true
+			}
+			out = append(out, curr)
+			continue
+		}
+		maxR := math.Min(len1, len2) * 0.42
+		if r > maxR {
+			r = maxR
+		}
+		pIn := [2]float64{curr[0] + dx1/len1*r, curr[1] + dy1/len1*r}
+		pOut := [2]float64{curr[0] + dx2/len2*r, curr[1] + dy2/len2*r}
+
+		if i == 0 {
+			// Exact midpoint of quadratic Bézier B(0.5) = 0.25*pIn + 0.5*curr + 0.25*pOut
+			apex0 = [2]float64{
+				0.25*pIn[0] + 0.5*curr[0] + 0.25*pOut[0],
+				0.25*pIn[1] + 0.5*curr[1] + 0.25*pOut[1],
+			}
+			hasApex0 = true
+		}
+
+		for s := 0; s <= segsPerCorner; s++ {
+			t := float64(s) / float64(segsPerCorner)
+			u := 1.0 - t
+			x := u*u*pIn[0] + 2*u*t*curr[0] + t*t*pOut[0]
+			y := u*u*pIn[1] + 2*u*t*curr[1] + t*t*pOut[1]
+			out = append(out, [2]float64{x, y})
+		}
+	}
+
+	if anchorApex0 && hasApex0 {
+		for i := range out {
+			out[i][0] -= apex0[0]
+			out[i][1] -= apex0[1]
+		}
+	}
+	return out
+}
+
 // renderCursorSprite builds a 4x4 (16 samples/px) supersampled crisp Figma or macOS cursor sprite
-// with a single clean Gaussian micro-shadow and optional 2x supersampled collaborator label pill.
+// with warm rounded vertices, a single clean Gaussian micro-shadow, and optional 4x SDF label pill.
 func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx int) *cursorSprite {
 	if sizePx < 16 {
 		sizePx = 16
@@ -135,6 +204,7 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	heightScale := float64(sizePx) / 32.0
 
 	var designVerts [][2]float64
+	var designRadii []float64
 	var designH float64
 	if style == "macos" {
 		designVerts = [][2]float64{
@@ -146,15 +216,17 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 			{8.3, 15.1},
 			{15.4, 15.1},
 		}
+		designRadii = []float64{0.4, 0.6, 0.6, 0.7, 0.7, 0.6, 0.6}
 		designH = 24.4
 	} else {
-		// Iconic Figma asymmetric sharp dart (needle tip strictly at 0,0)
+		// Warm, friendly rounded Figma asymmetric dart (apex strictly anchored at 0,0)
 		designVerts = [][2]float64{
-			{0.0, 0.0},   // crisp needle tip
-			{5.3, 17.8},  // sleek left wingtip
-			{8.8, 11.4},  // classic concave tail notch
-			{16.4, 10.5}, // crisp right wingtip
+			{0.0, 0.0},   // warm rounded tip apex
+			{5.5, 17.8},  // smooth rounded left wingtip
+			{9.0, 11.6},  // soft organic concave tail fillet
+			{16.4, 10.7}, // smooth rounded right wingtip
 		}
+		designRadii = []float64{1.25, 2.20, 2.75, 2.20}
 		designH = 17.8
 	}
 
@@ -164,13 +236,21 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	shadowSigma := 1.45 * heightScale // ~2.8px soft visual blur radius
 	const shadowAlpha = 0.22
 
-	// Scale vertices into output pixel space relative to tip (0, 0)
-	verts := make([][2]float64, len(designVerts))
-	var maxVX, maxVY float64
-	for i, v := range designVerts {
+	// Build smooth rounded contour in design space anchored with apex 0 at (0,0),
+	// then scale into output pixel space.
+	roundedDesign := buildRoundedContour(designVerts, designRadii, true)
+	verts := make([][2]float64, len(roundedDesign))
+	var minVX, minVY, maxVX, maxVY float64
+	for i, v := range roundedDesign {
 		vx := v[0] * unitScale
 		vy := v[1] * unitScale
 		verts[i] = [2]float64{vx, vy}
+		if vx < minVX {
+			minVX = vx
+		}
+		if vy < minVY {
+			minVY = vy
+		}
 		if vx > maxVX {
 			maxVX = vx
 		}
@@ -180,8 +260,8 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	}
 
 	pad := math.Ceil(strokeW + shadowSigma*3.2 + shadowDY + 3.0)
-	tipX := pad
-	tipY := pad
+	tipX := pad - minVX
+	tipY := pad - minVY
 
 	// Optional 2x supersampled collaborator label pill rendered via mygo/ui at 2x DPR
 	// and cleanly box-downsampled to 1x so text & teardrop border are razor-sharp.
@@ -227,9 +307,9 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	fillBf := float64(fillCol.B) / 255.0
 
 	// Bounding box of dart + stroke to skip empty pixels
-	minX := max(int(math.Floor(tipX-strokeW-2)), 0)
+	minX := max(int(math.Floor(tipX+minVX-strokeW-2)), 0)
 	maxX := min(int(math.Ceil(tipX+maxVX+strokeW+2)), w-1)
-	minY := max(int(math.Floor(tipY-strokeW-2)), 0)
+	minY := max(int(math.Floor(tipY+minVY-strokeW-2)), 0)
 	maxY := min(int(math.Ceil(tipY+maxVY+strokeW+2)), h-1)
 
 	// Ultra-subtle tip bevel (~0.18px at 1080p) keeps tip razor-sharp without single-pixel harshness
@@ -431,8 +511,8 @@ func renderCursorLabelPill1x(label string, fillCol theme.Color, heightScale floa
 		ch = 16
 	}
 
-	rTL := 3.5 * heightScale
-	rOther := math.Min(pillH*0.44, 11.5*heightScale)
+	rTL := 4.5 * heightScale
+	rOther := math.Min(pillH*0.46, 12.0*heightScale)
 
 	// Pass 1: 4x4 supersampled pill SDF (fill + pure-white outer border + silhouette mask)
 	const ss = 4
