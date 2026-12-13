@@ -245,11 +245,109 @@ func normalizeKeycapToken(tok string) KeycapSpec {
 	return KeycapSpec{Label: strings.TrimSpace(tok), WidthMul: 1.45}
 }
 
+// drawVectorModifierIcon draws crisp, weight-matched vector macOS modifier symbols
+// (⌘, ⇧, ⌥, ⌃) centered strictly at (cx, cy) so their stroke sharpness matches SF Pro letters 1:1.
+func drawVectorModifierIcon(p *ui.Painter, label string, cx, cy, scale float32, col ui.Color) bool {
+	sw := 1.60 * scale
+	switch label {
+	case "⌘":
+		// Classic macOS Command cloverleaf: crisp open center square + 4 open rounded corner loops
+		cmdSW := 1.45 * scale
+		h := 2.65 * scale  // half center square
+		lr := 2.15 * scale // open corner loop radius
+		var bars ui.Path
+		bars.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		bars.MoveTo(cx-h-lr, cy-h)
+		bars.LineTo(cx+h+lr, cy-h)
+		bars.MoveTo(cx-h-lr, cy+h)
+		bars.LineTo(cx+h+lr, cy+h)
+		bars.MoveTo(cx-h, cy-h-lr)
+		bars.LineTo(cx-h, cy+h+lr)
+		bars.MoveTo(cx+h, cy-h-lr)
+		bars.LineTo(cx+h, cy+h+lr)
+		p.StrokePath(&bars, cmdSW, col)
+
+		corners := [][2]float32{
+			{cx - h - lr, cy - h - lr},
+			{cx + h + lr, cy - h - lr},
+			{cx - h - lr, cy + h + lr},
+			{cx + h + lr, cy + h + lr},
+		}
+		for _, c := range corners {
+			var lp ui.Path
+			lp.Circle(c[0], c[1], lr)
+			p.StrokePath(&lp, cmdSW, col)
+		}
+		return true
+
+	case "⇧":
+		// Clean hollow macOS Shift arrow centered optically at (cx, cy)
+		var sh ui.Path
+		sh.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		sh.MoveTo(cx, cy-5.6*scale)
+		sh.LineTo(cx+5.5*scale, cy+0.2*scale)
+		sh.LineTo(cx+2.4*scale, cy+0.2*scale)
+		sh.LineTo(cx+2.4*scale, cy+5.4*scale)
+		sh.LineTo(cx-2.4*scale, cy+5.4*scale)
+		sh.LineTo(cx-2.4*scale, cy+0.2*scale)
+		sh.LineTo(cx-5.5*scale, cy+0.2*scale)
+		sh.Close()
+		p.StrokePath(&sh, sw, col)
+		return true
+
+	case "⌥":
+		// Clean macOS Option switch + top-right bar
+		var opt ui.Path
+		opt.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		opt.MoveTo(cx-6.0*scale, cy-4.2*scale)
+		opt.LineTo(cx-2.0*scale, cy-4.2*scale)
+		opt.LineTo(cx+2.2*scale, cy+4.2*scale)
+		opt.LineTo(cx+6.0*scale, cy+4.2*scale)
+		opt.MoveTo(cx+1.6*scale, cy-4.2*scale)
+		opt.LineTo(cx+6.0*scale, cy-4.2*scale)
+		p.StrokePath(&opt, sw, col)
+		return true
+
+	case "⌃":
+		// Clean macOS Control upward chevron
+		var ctrl ui.Path
+		ctrl.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		ctrl.MoveTo(cx-4.8*scale, cy+2.4*scale)
+		ctrl.LineTo(cx, cy-3.2*scale)
+		ctrl.LineTo(cx+4.8*scale, cy+2.4*scale)
+		p.StrokePath(&ctrl, sw, col)
+		return true
+	}
+	return false
+}
+
+// computeHUDAnchor returns the right-bottom anchor point strictly inside the application
+// window fr (20px breathing margin from right & bottom edges), or cleanly outside below fr
+// if the window is too short — never straddling fr's border.
+func computeHUDAnchor(stage, fr ui.Rect, hudW, hudH, scale float32) (x, y float32) {
+	inset := 20.0 * scale
+	if fr.W > hudW+inset*2 && fr.H > hudH+inset*2 && fr.H >= 200*scale {
+		return fr.X + fr.W - inset - hudW, fr.Y + fr.H - inset - hudH
+	}
+	// Fallback for tiny windows: place cleanly outside below fr with generous gap
+	x = fr.X + fr.W - hudW
+	if x < 16*scale {
+		x = stage.W - 24*scale - hudW
+	}
+	y = fr.Y + fr.H + 16*scale
+	if y+hudH > stage.H-16*scale {
+		y = stage.H - 20*scale - hudH
+	}
+	return x, y
+}
+
 // drawKeystrokeHUDs renders Apple Magic Keyboard / KeyCastr Pro-grade 3D physical keycaps
-// for shortcuts and a refined frosted typing pill for continuous text input.
+// for shortcuts and a refined frosted typing pill for continuous text input, strictly inside
+// the window's bottom-right safe area (zero border straddling).
 func drawKeystrokeHUDs(
 	p *ui.Painter,
 	stage ui.Rect,
+	fr ui.Rect,
 	pack theme.Pack,
 	fps float64,
 	frame int,
@@ -262,7 +360,6 @@ func drawKeystrokeHUDs(
 	scale := float32(max(float64(stage.H)/1080.0, 0.5))
 	isDark := pack.Stage.BgTop.R < 80 && pack.Stage.BgTop.G < 80 && pack.Stage.BgTop.B < 80
 	invFPSMs := 1000.0 / max(fps, 1.0)
-	marginX := float32(float64(stage.W)*pack.Stage.SafeMarginX) + 12*scale
 
 	// Pick the latest active HUD so overlapping bursts never stack messily
 	var active *renderir.KeystrokeHUD
@@ -289,19 +386,19 @@ func drawKeystrokeHUDs(
 	}
 
 	if layout.Mode == HUDModeTyping {
-		drawTypingPillHUD(p, stage, pack, isDark, scale, marginX, layout.TypingText, elapsedMs, mot, a)
+		drawTypingPillHUD(p, stage, fr, pack, isDark, scale, layout.TypingText, elapsedMs, mot, a)
 		return
 	}
-	drawPhysicalKeycapsHUD(p, stage, pack, isDark, scale, marginX, layout.Keycaps, mot, a)
+	drawPhysicalKeycapsHUD(p, stage, fr, pack, isDark, scale, layout.Keycaps, mot, a)
 }
 
 func drawPhysicalKeycapsHUD(
 	p *ui.Painter,
 	stage ui.Rect,
+	fr ui.Rect,
 	pack theme.Pack,
 	isDark bool,
 	scale float32,
-	marginX float32,
 	caps []KeycapSpec,
 	mot KeycapMotionState,
 	a float64,
@@ -311,12 +408,11 @@ func drawPhysicalKeycapsHUD(
 	}
 	effScale := scale * mot.Scale
 	keySize := 34.0 * effScale
-	gap := 5.0 * effScale
-	trayPad := 6.0 * effScale
+	gap := 6.0 * effScale
 	radius := 8.0 * effScale
-	trayRadius := 12.0 * effScale
+	skirtBase := 2.5 * effScale
 
-	// Compute total keycap row width
+	// Compute total independent keycap row width (no marshmallow outer tray!)
 	widths := make([]float32, len(caps))
 	var rowW float32
 	for i, kc := range caps {
@@ -331,36 +427,18 @@ func drawPhysicalKeycapsHUD(
 		}
 	}
 
-	skirtBase := float32(2.5) * effScale
-	trayW := rowW + trayPad*2
-	trayH := keySize + skirtBase + trayPad*2
+	rowH := keySize + skirtBase
+	baseRowW := rowW / max(mot.Scale, 0.01)
+	baseRowH := (34.0 + 2.5) * scale
+	anchorX, anchorY := computeHUDAnchor(stage, fr, baseRowW, baseRowH, scale)
+	baseCenterX := anchorX + baseRowW*0.5
+	baseCenterY := anchorY + baseRowH*0.5 + mot.OffsetY*scale
 
-	// Anchor center so entrance/exit scale expands symmetrically without p.Transform overhead
-	baseKeySize := 34.0 * scale
-	baseTrayH := baseKeySize + 2.5*scale + 12.0*scale
-	baseTrayW := trayW / max(mot.Scale, 0.01)
-	baseCenterX := stage.W - marginX - baseTrayW*0.5
-	baseCenterY := stage.H - baseTrayH*0.5 - 38*scale + mot.OffsetY*scale
-	trayX := baseCenterX - trayW*0.5
-	trayY := baseCenterY - trayH*0.5
-
-	trayRect := ui.Rect{X: trayX, Y: trayY, W: trayW, H: trayH}
-	// Subtle frosted bottom tray for universal readability over any wallpaper or UI
-	if isDark {
-		p.Shadow(trayRect, trayRadius, 0, 8*effScale, 20*effScale, 0, ui.RGBA(0, 0, 0, float32(0.45*a)))
-		p.Fill(trayRect, ui.RGBA(20, 19, 28, float32(0.74*a)), trayRadius)
-		p.Stroke(trayRect, ui.RGBA(255, 255, 255, float32(0.11*a)), trayRadius, 1.0)
-	} else {
-		p.Shadow(trayRect, trayRadius, 0, 8*effScale, 20*effScale, 0, ui.RGBA(24, 22, 38, float32(0.14*a)))
-		p.Fill(trayRect, ui.RGBA(248, 247, 252, float32(0.76*a)), trayRadius)
-		p.Stroke(trayRect, ui.RGBA(28, 26, 38, float32(0.08*a)), trayRadius, 1.0)
-	}
+	curX := baseCenterX - rowW*0.5
+	baseY := baseCenterY - rowH*0.5
 
 	pressY := mot.PressPx * effScale
 	skirtH := mot.SkirtPx * effScale
-
-	curX := trayX + trayPad
-	baseY := trayY + trayPad
 
 	for i, kc := range caps {
 		kw := widths[i]
@@ -380,43 +458,31 @@ func drawPhysicalKeycapsHUD(
 		}
 
 		if isDark {
-			p.Fill(ui.Rect{X: skirtRect.X, Y: skirtRect.Y + 1.5*effScale, W: skirtRect.W, H: skirtRect.H}, ui.RGBA(0, 0, 0, float32(0.38*a)), radius)
-			p.Fill(skirtRect, ui.RGBA(17, 16, 24, float32(0.99*a)), radius)
+			// Crisp layered grounded contact shadow (zero bloated outer tray, zero heavy blur)
+			p.Fill(ui.Rect{X: skirtRect.X - 0.5*effScale, Y: skirtRect.Y + 3.0*effScale, W: skirtRect.W + 1.0*effScale, H: skirtRect.H}, ui.RGBA(0, 0, 0, float32(0.18*a)), radius+1.0*effScale)
+			p.Fill(ui.Rect{X: skirtRect.X, Y: skirtRect.Y + 1.5*effScale, W: skirtRect.W, H: skirtRect.H}, ui.RGBA(0, 0, 0, float32(0.36*a)), radius)
+			// Deep obsidian 3D bottom skirt (#0E0D15)
+			p.Fill(skirtRect, ui.RGBA(14, 13, 21, float32(0.99*a)), radius)
+			// Anodized dark charcoal key face (#262532)
 			p.Fill(faceRect, ui.RGBA(38, 37, 50, float32(0.99*a)), radius)
-			p.Stroke(faceRect, ui.RGBA(68, 66, 86, float32(0.85*a)), radius, 1.0)
-			p.Fill(ui.Rect{
-				X: faceRect.X + radius*0.65,
-				Y: faceRect.Y + 0.8*effScale,
-				W: max(faceRect.W-radius*1.3, 4),
-				H: 1.0 * effScale,
-			}, ui.RGBA(255, 255, 255, float32(0.16*a)), 0.5*effScale)
+			// Clean subtle rounded outer contour (zero harsh horizontal top bar!)
+			p.Stroke(faceRect, ui.RGBA(255, 255, 255, float32(0.12*a)), radius, 1.0)
 		} else {
-			p.Fill(ui.Rect{X: skirtRect.X, Y: skirtRect.Y + 1.5*effScale, W: skirtRect.W, H: skirtRect.H}, ui.RGBA(24, 22, 38, float32(0.11*a)), radius)
-			p.Fill(skirtRect, ui.RGBA(220, 217, 230, float32(0.99*a)), radius)
+			// Clean layered grounded contact shadow under floating physical keycap
+			p.Fill(ui.Rect{X: skirtRect.X - 0.5*effScale, Y: skirtRect.Y + 3.2*effScale, W: skirtRect.W + 1.0*effScale, H: skirtRect.H}, ui.RGBA(24, 22, 38, float32(0.07*a)), radius+1.0*effScale)
+			p.Fill(ui.Rect{X: skirtRect.X, Y: skirtRect.Y + 1.6*effScale, W: skirtRect.W, H: skirtRect.H}, ui.RGBA(24, 22, 38, float32(0.13*a)), radius)
+			// Distinct porcelain-stone 3D bottom skirt (#D4D0E2)
+			p.Fill(skirtRect, ui.RGBA(212, 208, 226, float32(0.99*a)), radius)
+			// Pure porcelain white key face (#FFFFFF)
 			p.Fill(faceRect, ui.RGBA(255, 255, 255, float32(0.99*a)), radius)
-			p.Stroke(faceRect, ui.RGBA(210, 207, 224, float32(0.95*a)), radius, 1.0)
-			p.Fill(ui.Rect{
-				X: faceRect.X + radius*0.65,
-				Y: faceRect.Y + 0.8*effScale,
-				W: max(faceRect.W-radius*1.3, 4),
-				H: 1.0 * effScale,
-			}, ui.RGBA(255, 255, 255, float32(0.95*a)), 0.5*effScale)
+			// Crisp 1px refined keycap outline (zero horizontal top bar!)
+			p.Stroke(faceRect, ui.RGBA(28, 26, 38, float32(0.14*a)), radius, 1.0)
 		}
 
-		// Keycap legend typography with strict 1:1 optical vertical centering
-		fontSize := float32(15.5) * effScale
-		weight := 600
-		if len([]rune(kc.Label)) > 1 {
-			fontSize = float32(12.5) * effScale
-		} else if kc.IsModifier {
-			fontSize = float32(16.0) * effScale
-			weight = 500
-		}
-
+		// Legend color (crisp contrast in both themes)
 		var textCol ui.Color
 		if kc.IsModifier {
 			if isDark {
-				// Lift modifier accent 38% toward white on dark anodized keycaps for crisp contrast
 				ac := pack.Stage.Accent
 				r := uint8(min(int(float64(ac.R)*0.62+255*0.38), 255))
 				g := uint8(min(int(float64(ac.G)*0.62+255*0.38), 255))
@@ -431,6 +497,17 @@ func drawPhysicalKeycapsHUD(
 			textCol = ui.RGBA(28, 26, 38, float32(0.98*a))
 		}
 
+		// Pure vector modifier symbols (⌘, ⇧, ⌥, ⌃) for 1:1 sharpness with SF Pro letters
+		if kc.IsModifier && drawVectorModifierIcon(p, kc.Label, faceRect.X+kw*0.5, faceRect.Y+keySize*0.5, effScale, textCol) {
+			curX += kw + gap
+			continue
+		}
+
+		fontSize := float32(15.5) * effScale
+		weight := 600
+		if len([]rune(kc.Label)) > 1 {
+			fontSize = float32(12.5) * effScale
+		}
 		span := ui.Span{
 			Text:   kc.Label,
 			Size:   fontSize,
@@ -449,17 +526,17 @@ func drawPhysicalKeycapsHUD(
 func drawTypingPillHUD(
 	p *ui.Painter,
 	stage ui.Rect,
+	fr ui.Rect,
 	pack theme.Pack,
 	isDark bool,
 	scale float32,
-	marginX float32,
 	text string,
 	elapsedMs float64,
 	mot KeycapMotionState,
 	a float64,
 ) {
 	effScale := scale * mot.Scale
-	fontSize := float32(15.5) * effScale
+	fontSize := float32(15.0) * effScale
 	var textCol ui.Color
 	if isDark {
 		textCol = ui.RGBA(248, 248, 252, float32(0.96*a))
@@ -474,31 +551,35 @@ func drawTypingPillHUD(
 	}
 	tw, th := p.MeasureText(stage.W*0.42, span)
 
-	padX := 14.0 * effScale
-	dotW := 14.0 * effScale
-	caretW := 8.0 * effScale
-	pillH := 36.0 * effScale
-	pillW := padX + dotW + tw + caretW + padX
+	// Strictly symmetrical left & right padding:
+	// [padX] [dot 6px] [gapDot 7px] [text tw] [gapCaret 4px] [caret 1.5px] [padX]
+	padX := 13.0 * effScale
+	dotSize := 6.0 * effScale
+	gapDot := 7.0 * effScale
+	gapCaret := 4.0 * effScale
+	caretW := 1.5 * effScale
+	pillH := 34.0 * effScale
+	pillW := padX + dotSize + gapDot + tw + gapCaret + caretW + padX
 	radius := pillH * 0.5
 
-	basePillH := 36.0 * scale
+	basePillH := 34.0 * scale
 	basePillW := pillW / max(mot.Scale, 0.01)
-	pillX := (stage.W - marginX - basePillW*0.5) - pillW*0.5
-	pillY := (stage.H - basePillH*0.5 - 40*scale + mot.OffsetY*scale) - pillH*0.5
+	anchorX, anchorY := computeHUDAnchor(stage, fr, basePillW, basePillH, scale)
+	pillX := (anchorX + basePillW*0.5) - pillW*0.5
+	pillY := (anchorY + basePillH*0.5 + mot.OffsetY*scale) - pillH*0.5
 
 	rect := ui.Rect{X: pillX, Y: pillY, W: pillW, H: pillH}
 	if isDark {
-		p.Shadow(rect, radius, 0, 8*effScale, 20*effScale, 0, ui.RGBA(0, 0, 0, float32(0.42*a)))
-		p.Fill(rect, ui.RGBA(34, 33, 46, float32(0.90*a)), radius)
-		p.Stroke(rect, ui.RGBA(255, 255, 255, float32(0.14*a)), radius, 1.0)
+		p.Fill(ui.Rect{X: rect.X, Y: rect.Y + 2.5*effScale, W: rect.W, H: rect.H}, ui.RGBA(0, 0, 0, float32(0.32*a)), radius)
+		p.Fill(rect, ui.RGBA(34, 33, 46, float32(0.94*a)), radius)
+		p.Stroke(rect, ui.RGBA(255, 255, 255, float32(0.12*a)), radius, 1.0)
 	} else {
-		p.Shadow(rect, radius, 0, 8*effScale, 20*effScale, 0, ui.RGBA(24, 22, 38, float32(0.13*a)))
-		p.Fill(rect, ui.RGBA(255, 255, 255, float32(0.92*a)), radius)
-		p.Stroke(rect, ui.RGBA(28, 26, 38, float32(0.10*a)), radius, 1.0)
+		p.Fill(ui.Rect{X: rect.X, Y: rect.Y + 2.5*effScale, W: rect.W, H: rect.H}, ui.RGBA(24, 22, 38, float32(0.11*a)), radius)
+		p.Fill(rect, ui.RGBA(255, 255, 255, float32(0.96*a)), radius)
+		p.Stroke(rect, ui.RGBA(28, 26, 38, float32(0.13*a)), radius, 1.0)
 	}
 
-	// Left tiny product-accent breathing dot
-	dotSize := 6.0 * effScale
+	// Left tiny product-accent dot
 	p.Fill(ui.Rect{
 		X: pillX + padX,
 		Y: pillY + (pillH-dotSize)*0.5,
@@ -507,17 +588,17 @@ func drawTypingPillHUD(
 	}, toUIColor(pack.Stage.Accent, 0.95*a), dotSize*0.5)
 
 	// Optically centered typing text
-	textX := pillX + padX + dotW
+	textX := pillX + padX + dotSize + gapDot
 	textY := pillY + (pillH-th)*0.5 - 1.5*effScale
 	p.RichText(textX, textY, tw+6, span)
 
-	// Right soft blinking input caret (~2Hz sine modulation)
+	// Right delicate blinking input caret (1.5px wide, 12.5px tall — crisp & restrained)
 	caretBlink := 0.35 + 0.65*math.Abs(math.Cos(elapsedMs*math.Pi/500.0))
-	caretH := 15.0 * effScale
+	caretH := 12.5 * effScale
 	p.Fill(ui.Rect{
-		X: textX + tw + 4.0*effScale,
+		X: textX + tw + gapCaret,
 		Y: pillY + (pillH-caretH)*0.5,
-		W: 1.6 * effScale,
+		W: caretW,
 		H: caretH,
-	}, toUIColor(pack.Stage.Accent, caretBlink*a), 0.8*effScale)
+	}, toUIColor(pack.Stage.Accent, caretBlink*a), caretW*0.5)
 }

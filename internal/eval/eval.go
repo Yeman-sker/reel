@@ -653,14 +653,14 @@ func (e *Evaluator) drawSegment(
 		drawWindow()
 	}
 
-	// Draw active Callout overlays (bottom / bottom_left) and Keystroke HUD (bottom_right)
+	// Draw active Callout overlays (bottom / bottom_left) and Keystroke HUD (inside window bottom_right safe zone)
 	for _, co := range seg.Callouts {
 		if frame < co.StartFrame || frame >= co.EndFrame {
 			continue
 		}
 		drawCallout(p, stage, pack, fps, frame, co, clipAlpha)
 	}
-	drawKeystrokeHUDs(p, stage, pack, fps, frame, seg.KeystrokeHUDs, clipAlpha)
+	drawKeystrokeHUDs(p, stage, fr, pack, fps, frame, seg.KeystrokeHUDs, clipAlpha)
 }
 
 // ComputeCameraCrop returns the clamped source pixel rect visible at (focusX, focusY, zoom).
