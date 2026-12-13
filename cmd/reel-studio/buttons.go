@@ -241,15 +241,18 @@ func (s *springState) AdvanceWith(now time.Time, stiffness, damping float64) {
 }
 
 type segmentedControlState struct {
-	spring      springState
-	initialized bool
-	lastW       float32
-	dragging    bool
-	dragMoved   bool
-	dragStartX  float32
-	dragOffset  float64
-	wasPressed  bool
-	pressed     bool
+	spring       springState
+	initialized  bool
+	lastW        float32
+	lastH        float32
+	dragging     bool
+	grabbedThumb bool
+	dragMoved    bool
+	dragStartX   float32
+	dragOffset   float64
+	pressedIdx   int
+	wasPressed   bool
+	pressed      bool
 }
 
 func (a *studioApp) segmentState(key string, initialIdx int) *segmentedControlState {
@@ -260,7 +263,7 @@ func (a *studioApp) segmentState(key string, initialIdx int) *segmentedControlSt
 	}
 	st, ok := a.segments[key]
 	if !ok {
-		st = &segmentedControlState{}
+		st = &segmentedControlState{pressedIdx: -1}
 		st.spring.Snap(float64(initialIdx))
 		st.initialized = true
 		a.segments[key] = st
@@ -289,9 +292,109 @@ func clampSegIdx(idx, n int) int {
 	return idx
 }
 
+// handlePointer implements native macOS Click-on-Release + direct thumb drag (>3px).
+// Pressing a non-selected option never fires onSelect or launches the spring early;
+// releasing inside the control commits the target and launches the spring, while
+// dragging outside the control before releasing cancels cleanly.
+func (st *segmentedControlState) handlePointer(
+	now time.Time,
+	n, selectedIdx int,
+	pad, gap float32,
+	hovered, pressed, hasPtr bool,
+	px, py, w, h float32,
+) (hoverIdx int, committedIdx int, shouldCommit bool, kickAnim bool) {
+	hoverIdx = -1
+	committedIdx = selectedIdx
+	if w <= 0 {
+		w = 1
+	}
+	if h <= 0 {
+		h = 26
+	}
+	innerW := max(w-pad*2, 1)
+	slotW := (innerW - gap*float32(n-1)) / float32(n)
+	stride := max(slotW+gap, 1)
+
+	inBounds := hovered
+	var ptrSlot float64
+	if hasPtr {
+		inBounds = px >= 0 && px <= w && py >= 0 && py <= h
+		ptrSlot = float64(px-pad-slotW*0.5) / float64(stride)
+		if inBounds {
+			hoverIdx = clampSegIdx(int(math.Floor(float64(px-pad)/float64(stride))), n)
+		}
+	}
+
+	if pressed && !st.wasPressed {
+		// Mouse down: record press/grab state only — NEVER fire onSelect or launch spring early.
+		st.dragging = true
+		st.dragMoved = false
+		st.dragStartX = px
+		st.pressedIdx = hoverIdx
+		if hasPtr && math.Abs(ptrSlot-st.spring.pos) <= 0.55 {
+			st.grabbedThumb = true
+			st.dragOffset = ptrSlot - st.spring.pos
+		} else {
+			st.grabbedThumb = false
+			st.dragOffset = 0
+		}
+	} else if pressed && st.dragging {
+		if st.grabbedThumb && hasPtr {
+			if math.Abs(float64(px-st.dragStartX)) > 3.0 {
+				st.dragMoved = true
+			}
+			if st.dragMoved {
+				desired := clampRange(ptrSlot-st.dragOffset, 0, float64(n-1))
+				st.spring.vel = (desired - st.spring.pos) * 18.0
+				st.spring.pos = desired
+				st.spring.target = desired
+				st.spring.lastTick = now
+				st.spring.active = false
+			}
+		} else {
+			if inBounds {
+				st.pressedIdx = hoverIdx
+			} else {
+				st.pressedIdx = -1
+			}
+		}
+	} else if !pressed && st.dragging {
+		wasMoved := st.dragMoved
+		st.dragging = false
+		st.dragMoved = false
+		st.grabbedThumb = false
+		st.pressedIdx = -1
+
+		if wasMoved {
+			// Direct thumb drag release: snap to nearest slot and commit.
+			snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
+			st.spring.SetTarget(float64(snapped), now)
+			kickAnim = true
+			if snapped != selectedIdx {
+				committedIdx = snapped
+				shouldCommit = true
+			}
+		} else if inBounds && hoverIdx >= 0 {
+			// Click-on-Release inside control bounds: launch spring & commit now.
+			targetIdx := hoverIdx
+			if targetIdx != selectedIdx {
+				st.spring.SetTarget(float64(targetIdx), now)
+				kickAnim = true
+				committedIdx = targetIdx
+				shouldCommit = true
+			}
+		}
+		// If released outside control bounds without dragging thumb -> cancel cleanly.
+	}
+
+	st.wasPressed = pressed
+	st.pressed = pressed
+	return hoverIdx, committedIdx, shouldCommit, kickAnim
+}
+
 // springSegmentedControl renders a recessed well with a single continuous sliding liquid-glass
 // white thumb driven by second-order spring physics, velocity-coupled micro-stretch, continuous
-// text-color interpolation, click-to-slide, and direct drag-to-slide.
+// text-color interpolation, Click-on-Release activation, and direct drag-to-slide.
 func (a *studioApp) springSegmentedControl(
 	c *ui.Context,
 	id, tipText string,
@@ -327,88 +430,30 @@ func (a *studioApp) springSegmentedControl(
 		Cursor(ui.CursorPointer)
 	hovered := well.Hovered()
 	pressed := well.Pressed()
-	st.pressed = pressed
 
-	var hoverIdx = -1
-	if px, _, ok := well.PointerPosition(); ok {
-		w := max(st.lastW, 1)
-		innerW := max(w-pad*2, 1)
-		slotW := (innerW - gap*float32(n-1)) / float32(n)
-		stride := max(slotW+gap, 1)
-		ptrSlot := float64(px-pad-slotW*0.5) / float64(stride)
-		hoverIdx = clampSegIdx(int(math.Floor(float64(px-pad)/float64(stride))), n)
-
-		if pressed && !st.wasPressed {
-			if math.Abs(ptrSlot-st.spring.pos) <= 0.55 {
-				// Grabbed the sliding thumb directly; only freezes spring once moved > 3px.
-				st.dragging = true
-				st.dragMoved = false
-				st.dragStartX = px
-				st.dragOffset = ptrSlot - st.spring.pos
-			} else {
-				// Clicked another option: launch spring IMMEDIATELY (0ms response, never frozen on hold!)
-				targetIdx := hoverIdx
-				st.spring.SetTarget(float64(targetIdx), now)
-				a.kickAnimLoop()
-				if targetIdx != selectedIdx && onSelect != nil {
-					onSelect(targetIdx)
-				}
-				// Allow seamless transition to drag only if pointer later moves > 3px.
-				st.dragging = true
-				st.dragMoved = false
-				st.dragStartX = px
-				st.dragOffset = 0
-			}
-		} else if pressed && st.dragging {
-			if math.Abs(float64(px-st.dragStartX)) > 3.0 {
-				st.dragMoved = true
-			}
-			if st.dragMoved {
-				desired := clampRange(ptrSlot-st.dragOffset, 0, float64(n-1))
-				st.spring.vel = (desired - st.spring.pos) * 18.0
-				st.spring.pos = desired
-				st.spring.target = desired
-				st.spring.lastTick = now
-				st.spring.active = false
-			}
-		} else if !pressed && st.dragging {
-			wasMoved := st.dragMoved
-			st.dragging = false
-			st.dragMoved = false
-			if wasMoved {
-				snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
-				st.spring.SetTarget(float64(snapped), now)
-				a.kickAnimLoop()
-				if snapped != selectedIdx && onSelect != nil {
-					onSelect(snapped)
-				}
-			}
-		}
-	} else if !pressed && st.dragging {
-		wasMoved := st.dragMoved
-		st.dragging = false
-		st.dragMoved = false
-		if wasMoved {
-			snapped := clampSegIdx(int(math.Round(st.spring.pos)), n)
-			st.spring.SetTarget(float64(snapped), now)
-			a.kickAnimLoop()
-			if snapped != selectedIdx && onSelect != nil {
-				onSelect(snapped)
-			}
-		}
+	px, py, hasPtr := well.PointerPosition()
+	hoverIdx, committedIdx, shouldCommit, kickAnim := st.handlePointer(
+		now, n, selectedIdx, pad, gap, hovered, pressed, hasPtr, px, py, st.lastW, st.lastH,
+	)
+	if kickAnim {
+		a.kickAnimLoop()
 	}
-	st.wasPressed = pressed
+	if shouldCommit && onSelect != nil {
+		onSelect(committedIdx)
+	}
 
-	// Advance spring whenever not actively dragging (even while mouse button is still held after a click!).
+	// Advance spring whenever not actively dragging the thumb.
 	if !(st.dragging && st.dragMoved) {
 		st.spring.Advance(now)
 	}
 
 	curPos := st.spring.pos
 	curVel := st.spring.vel
+	pressedSlot := st.pressedIdx
 
 	well.Draw(func(p *ui.Painter, r ui.Rect) {
 		st.lastW = r.W
+		st.lastH = r.H
 
 		// Recessed physical outer well + 1px subtle top inset shadow.
 		p.Fill(r, colSegWellBg, radiusIconBtn)
@@ -416,17 +461,28 @@ func (a *studioApp) springSegmentedControl(
 			p.Line(r.X+1, r.Y+0.75, r.X+r.W-1, r.Y+0.75, 1.0, colSegWellInsetTop)
 		})
 
-		// Single continuous sliding liquid-glass white thumb with velocity-coupled micro-stretch.
+		// Subtle pressed-slot highlight when holding mouse down on a non-selected option (before release)
 		innerW := max(r.W-pad*2, 1)
 		slotW := (innerW - gap*float32(n-1)) / float32(n)
 		stride := slotW + gap
+		if pressedSlot >= 0 && pressedSlot != selectedIdx && !st.dragMoved {
+			slotRect := ui.Rect{
+				X: r.X + pad + float32(pressedSlot)*stride,
+				Y: r.Y + pad,
+				W: slotW,
+				H: max(r.H-pad*2, 1),
+			}
+			p.Fill(slotRect, ui.RGBA(38, 33, 51, 0.055), radiusSegItem)
+		}
+
+		// Single continuous sliding liquid-glass white thumb with velocity-coupled micro-stretch.
 		clampedPos := clampRange(curPos, -0.06, float64(n-1)+0.06)
 
 		speed := math.Abs(curVel)
 		stretch := math.Min(0.025, speed*0.0032) // strictly <= 2.5% horizontal stretch
 		thumbW := slotW * float32(1.0+stretch)
 		thumbH := float32(20.0) * float32(1.0-stretch*0.35)
-		if pressed || st.dragging {
+		if st.grabbedThumb && (pressed || st.dragging) {
 			thumbW -= 0.4
 			thumbH -= 0.6
 		}
@@ -461,6 +517,9 @@ func (a *studioApp) springSegmentedControl(
 			col := colInkSecondary.Mix(colInkPrimary, float32(coverage))
 			if hovered && hoverIdx == i && coverage < 0.5 {
 				col = col.Mix(colInkPrimary, 0.55)
+			}
+			if pressedSlot == i && coverage < 0.5 {
+				col = colInkPrimary
 			}
 			w := 400
 			if coverage >= 0.5 {

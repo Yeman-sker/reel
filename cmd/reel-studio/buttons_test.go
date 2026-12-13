@@ -106,21 +106,97 @@ func TestSegmentedSpringPhysics(t *testing.T) {
 	}
 }
 
-func TestSegmentedClickAdvancesWhileHeld(t *testing.T) {
-	st := &segmentedControlState{}
-	st.spring.Snap(0)
+func TestSegmentedClickOnReleaseAndDrag(t *testing.T) {
 	now := time.Now()
+	const (
+		n   = 2
+		pad = float32(3)
+		gap = float32(3)
+		w   = float32(132)
+		h   = float32(26)
+	)
 
-	// Simulate clicking option 1 while mouse button is still held down (dragMoved == false).
-	st.spring.SetTarget(1, now)
-	st.dragging = true
-	st.dragMoved = false
-
-	// Must NOT freeze while held without dragging > 3px.
-	if !(st.dragging && st.dragMoved) {
-		st.spring.Advance(now.Add(16 * time.Millisecond))
+	// 1. Mouse-down on non-selected option (idx=1, px=100) must NOT fire onSelect or launch spring early.
+	st := &segmentedControlState{pressedIdx: -1}
+	st.spring.Snap(0)
+	_, committed, shouldCommit, kick := st.handlePointer(now, n, 0, pad, gap, true, true, true, 100, 13, w, h)
+	if shouldCommit || kick {
+		t.Fatalf("mouse-down must not commit or launch spring early: shouldCommit=%v kick=%v", shouldCommit, kick)
 	}
-	if st.spring.pos <= 0.01 {
-		t.Fatalf("spring remained frozen while click held: pos=%.5f", st.spring.pos)
+	if st.spring.target != 0 || st.spring.active {
+		t.Fatalf("mouse-down prematurely moved spring target=%.2f active=%v", st.spring.target, st.spring.active)
+	}
+	if st.pressedIdx != 1 {
+		t.Fatalf("expected pressedIdx=1 visual feedback while held, got %d", st.pressedIdx)
+	}
+
+	// 2. Mouse-up inside control bounds commits idx=1 and launches spring immediately.
+	_, committed, shouldCommit, kick = st.handlePointer(now.Add(40*time.Millisecond), n, 0, pad, gap, true, false, true, 100, 13, w, h)
+	if !shouldCommit || committed != 1 || !kick {
+		t.Fatalf("mouse-up inside bounds must commit idx=1 and kick spring: shouldCommit=%v committed=%d kick=%v", shouldCommit, committed, kick)
+	}
+	if st.spring.target != 1 || !st.spring.active {
+		t.Fatalf("expected spring targeting 1 and active after release, got target=%.2f active=%v", st.spring.target, st.spring.active)
+	}
+
+	// 3. Mouse-down on option 1, drag outside control bounds, then release -> cancel cleanly.
+	cancelSt := &segmentedControlState{pressedIdx: -1}
+	cancelSt.spring.Snap(0)
+	cancelSt.handlePointer(now, n, 0, pad, gap, true, true, true, 100, 13, w, h)
+	cancelSt.handlePointer(now.Add(20*time.Millisecond), n, 0, pad, gap, false, true, true, -24, 13, w, h)
+	if cancelSt.pressedIdx != -1 {
+		t.Fatalf("expected pressedIdx cleared when dragged outside, got %d", cancelSt.pressedIdx)
+	}
+	_, _, shouldCommit, kick = cancelSt.handlePointer(now.Add(40*time.Millisecond), n, 0, pad, gap, false, false, true, -24, 13, w, h)
+	if shouldCommit || kick || cancelSt.spring.target != 0 {
+		t.Fatalf("release outside control must cancel cleanly: shouldCommit=%v kick=%v target=%.2f", shouldCommit, kick, cancelSt.spring.target)
+	}
+
+	// 4. Direct thumb drag (>3px) from slot 0 across to slot 1 -> release snaps & commits idx=1.
+	dragSt := &segmentedControlState{pressedIdx: -1}
+	dragSt.spring.Snap(0)
+	dragSt.handlePointer(now, n, 0, pad, gap, true, true, true, 32, 13, w, h)
+	if !dragSt.grabbedThumb {
+		t.Fatalf("expected grabbedThumb=true when pressing active thumb")
+	}
+	dragSt.handlePointer(now.Add(16*time.Millisecond), n, 0, pad, gap, true, true, true, 98, 13, w, h)
+	if !dragSt.dragMoved || dragSt.spring.pos < 0.75 {
+		t.Fatalf("expected live thumb tracking after >3px drag: dragMoved=%v pos=%.3f", dragSt.dragMoved, dragSt.spring.pos)
+	}
+	_, committed, shouldCommit, kick = dragSt.handlePointer(now.Add(32*time.Millisecond), n, 0, pad, gap, true, false, true, 98, 13, w, h)
+	if !shouldCommit || committed != 1 || !kick {
+		t.Fatalf("thumb drag release must snap & commit idx=1: shouldCommit=%v committed=%d kick=%v", shouldCommit, committed, kick)
+	}
+}
+
+func TestResourcesSwitchNonBlocking(t *testing.T) {
+	t.Setenv("REEL_HOME", t.TempDir())
+	store := newResourcesStore()
+	store.refreshSync()
+
+	// Warm backdrop cache once for 1280x800
+	coldStart := time.Now()
+	bm1 := getCachedPearlBackdrop(1280, 800)
+	coldDur := time.Since(coldStart)
+	if bm1 == nil {
+		t.Fatalf("expected non-nil cached pearl backdrop")
+	}
+
+	// Subsequent Workbench <-> Resources switches must perform 0 disk I/O, 0 subprocesses, and < 0.5ms!
+	start := time.Now()
+	for i := 0; i < 100; i++ {
+		if started := store.ensureLoaded(nil); started {
+			t.Fatalf("ensureLoaded must not re-scan after initialization")
+		}
+		_, _ = store.snapshot()
+		bm2 := getCachedPearlBackdrop(1280, 800)
+		if bm2 != bm1 {
+			t.Fatalf("expected backdrop cache hit to return identical bitmap pointer")
+		}
+	}
+	perSwitch := time.Since(start) / 100
+	t.Logf("backdrop cold build (1280x800): %v | cached switch+backdrop hit: %v", coldDur, perSwitch)
+	if perSwitch > 500*time.Microsecond {
+		t.Fatalf("cached Resources switch took %v (> 0.5ms budget)", perSwitch)
 	}
 }

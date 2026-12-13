@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -35,21 +34,27 @@ type exportMediaMeta struct {
 	Probed      bool
 }
 
+type exportCacheKey struct {
+	modTime int64
+	size    int64
+}
+
 type resourcesStore struct {
-	mu       sync.Mutex
-	exports  []library.ExportItem
-	projects []library.ProjectItem
-	thumbs   map[string]*ui.Bitmap
-	meta     map[string]exportMediaMeta
-	modTimes map[string]time.Time
-	loading  bool
+	mu          sync.Mutex
+	exports     []library.ExportItem
+	projects    []library.ProjectItem
+	thumbs      map[string]*ui.Bitmap
+	meta        map[string]exportMediaMeta
+	cacheKeys   map[string]exportCacheKey
+	initialized bool
+	loading     bool
 }
 
 func newResourcesStore() *resourcesStore {
 	return &resourcesStore{
-		thumbs:   make(map[string]*ui.Bitmap),
-		meta:     make(map[string]exportMediaMeta),
-		modTimes: make(map[string]time.Time),
+		thumbs:    make(map[string]*ui.Bitmap),
+		meta:      make(map[string]exportMediaMeta),
+		cacheKeys: make(map[string]exportCacheKey),
 	}
 }
 
@@ -65,6 +70,19 @@ func (s *resourcesStore) thumbAndMeta(path string) (*ui.Bitmap, exportMediaMeta)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.thumbs[path], s.meta[path]
+}
+
+// ensureLoaded triggers an initial background scan only once; subsequent page
+// switches between Workbench and Resources perform 0 disk I/O and 0 subprocesses.
+func (s *resourcesStore) ensureLoaded(onReady func()) bool {
+	s.mu.Lock()
+	if s.initialized || s.loading {
+		s.mu.Unlock()
+		return false
+	}
+	s.mu.Unlock()
+	s.refreshAsync(onReady)
+	return true
 }
 
 // refreshAsync scans Exports and Projects plus decodes 2x Retina thumbnails off the UI thread.
@@ -103,19 +121,21 @@ func (s *resourcesStore) refreshWorker(onReady func()) {
 	s.mu.Lock()
 	s.exports = exports
 	s.projects = projects
+	s.initialized = true
 	s.mu.Unlock()
 	if onReady != nil {
 		onReady()
 	}
 
 	for _, item := range exports {
+		wantKey := exportCacheKey{modTime: item.ModTime.UnixNano(), size: item.SizeBytes}
 		s.mu.Lock()
-		cachedMod, hasMod := s.modTimes[item.Path]
+		gotKey, hasKey := s.cacheKeys[item.Path]
 		_, hasThumb := s.thumbs[item.Path]
 		meta, hasMeta := s.meta[item.Path]
 		s.mu.Unlock()
 
-		if hasMod && cachedMod.Equal(item.ModTime) && hasThumb && hasMeta && meta.Probed {
+		if hasKey && gotKey == wantKey && hasThumb && hasMeta && meta.Probed {
 			continue
 		}
 
@@ -127,7 +147,7 @@ func (s *resourcesStore) refreshWorker(onReady func()) {
 		if bm != nil {
 			s.thumbs[item.Path] = bm
 		}
-		s.modTimes[item.Path] = item.ModTime
+		s.cacheKeys[item.Path] = wantKey
 		s.mu.Unlock()
 		if onReady != nil {
 			onReady()

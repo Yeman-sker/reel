@@ -111,7 +111,13 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 						a.activePage = pageWorkbench
 					} else {
 						a.activePage = pageResources
-						a.triggerResourcesRefresh()
+						if a.resources != nil {
+							a.resources.ensureLoaded(func() {
+								if a.win != nil {
+									a.win.Update(func() {})
+								}
+							})
+						}
 					}
 				})
 			})
