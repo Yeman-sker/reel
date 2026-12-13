@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -27,8 +28,15 @@ import (
 type RenderOptions struct {
 	Codec    string // "h264_videotoolbox" (default), "hevc_videotoolbox", "libx264"
 	Bitrate  string // e.g. "14M"
-	Workers  int    // parallel frame evaluators (default 1)
+	Workers  int    // parallel frame evaluators (<=0 defaults to min(runtime.NumCPU(), 6))
 	Progress func(done, total int)
+}
+
+var rgbaPackPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0)
+		return &b
+	},
 }
 
 type RenderStats struct {
@@ -99,7 +107,10 @@ func RenderMP4(
 	}
 	workers := opts.Workers
 	if workers <= 0 {
-		workers = 1
+		workers = min(runtime.NumCPU(), 6)
+		if workers < 1 {
+			workers = 1
+		}
 	}
 
 	start := time.Now()
@@ -197,17 +208,26 @@ func RenderMP4(
 
 	writeFrame := func(img *image.RGBA) error {
 		expectedStride := tl.Width * 4
+		frameBytes := expectedStride * tl.Height
 		if img.Stride == expectedStride && img.Bounds().Dx() == tl.Width && img.Bounds().Dy() == tl.Height {
-			_, err := stdin.Write(img.Pix)
+			_, err := stdin.Write(img.Pix[:frameBytes])
 			return err
+		}
+		bufPtr := rgbaPackPool.Get().(*[]byte)
+		buf := *bufPtr
+		if cap(buf) < frameBytes {
+			buf = make([]byte, frameBytes)
+		} else {
+			buf = buf[:frameBytes]
 		}
 		for y := 0; y < tl.Height; y++ {
 			off := y * img.Stride
-			if _, err := stdin.Write(img.Pix[off : off+expectedStride]); err != nil {
-				return err
-			}
+			copy(buf[y*expectedStride:(y+1)*expectedStride], img.Pix[off:off+expectedStride])
 		}
-		return nil
+		_, err := stdin.Write(buf)
+		*bufPtr = buf
+		rgbaPackPool.Put(bufPtr)
+		return err
 	}
 
 	var pipeErr error

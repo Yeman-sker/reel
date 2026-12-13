@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"reel/internal/audio"
@@ -698,21 +700,27 @@ func runSinkBenchmark(ctx context.Context, fx *Fixtures) (Result, error) {
 		defer os.Remove(outPath)
 
 		tStart := time.Now()
-		var firstEvalAt time.Time
-		var evalDur time.Duration
+		var firstEvalOnce sync.Once
+		var firstEvalNs atomic.Int64
+		var lastEvalEndNs atomic.Int64
 
 		stats, err := sink.RenderMP4(ctx, func(fctx context.Context, frame int) (*image.RGBA, error) {
-			t0 := time.Now()
-			if firstEvalAt.IsZero() {
-				firstEvalAt = t0
-			}
+			firstEvalOnce.Do(func() {
+				firstEvalNs.Store(time.Now().UnixNano())
+			})
 			img, err := ev.EvalFrame(fctx, tl, frame)
-			evalDur += time.Since(t0)
+			nowNs := time.Now().UnixNano()
+			for {
+				prev := lastEvalEndNs.Load()
+				if nowNs <= prev || lastEvalEndNs.CompareAndSwap(prev, nowNs) {
+					break
+				}
+			}
 			return img, err
 		}, tl, outPath, sink.RenderOptions{
 			Codec:   "h264_videotoolbox",
 			Bitrate: "14M",
-			Workers: 1,
+			Workers: 0, // default parallel workers: min(NumCPU, 6)
 		})
 		totalDur := time.Since(tStart)
 		if err != nil {
@@ -723,8 +731,16 @@ func runSinkBenchmark(ctx context.Context, fx *Fixtures) (Result, error) {
 		}
 
 		if iter >= 0 {
-			audioMs := float64(firstEvalAt.Sub(tStart).Nanoseconds()) / 1e6
-			evalAllMs := float64(evalDur.Nanoseconds()) / 1e6
+			fNs := firstEvalNs.Load()
+			eNs := lastEvalEndNs.Load()
+			audioMs := 0.0
+			if fNs > 0 {
+				audioMs = float64(fNs-tStart.UnixNano()) / 1e6
+			}
+			evalAllMs := 0.0
+			if fNs > 0 && eNs > fNs {
+				evalAllMs = float64(eNs-fNs) / 1e6
+			}
 			totalMs := float64(totalDur.Nanoseconds()) / 1e6
 			encMs := math.Max(totalMs-audioMs-evalAllMs, 0)
 			audioSumMs += audioMs

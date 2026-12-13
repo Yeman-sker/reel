@@ -243,26 +243,11 @@ func Render(ctx context.Context, projectPath, outPath string, opts sink.RenderOp
 	}
 	tl := res.Timeline
 
-	hasVideo := false
-	for _, c := range tl.Clips {
-		if c.Segment != nil && c.Segment.SourceKind == take.SourceVideo {
-			hasVideo = true
-			break
-		}
-	}
-
-	// For sequential video streams, use ModeSequential with a single evaluator for zero-seek throughput;
-	// for static-only timelines, parallelize across CPU cores for fast 1080p/60fps rendering.
+	// ModeSequential supports a sliding frame window in AVAssetReader, enabling
+	// zero-seek hardware decode alongside parallel CPU frame evaluation.
 	decodeMode := mediadecode.ModeSequential
 	if opts.Workers <= 0 {
-		if hasVideo {
-			opts.Workers = 1
-		} else {
-			opts.Workers = min(runtime.NumCPU(), 6)
-		}
-	}
-	if opts.Workers > 1 {
-		decodeMode = mediadecode.ModeRandomAccess
+		opts.Workers = min(runtime.NumCPU(), 6)
 	}
 
 	ev, err := eval.NewEvaluator(eval.Options{DecodeMode: decodeMode})

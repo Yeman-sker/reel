@@ -9,7 +9,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
 
 	"reel/internal/audio"
 	"reel/internal/compiler"
@@ -49,6 +52,15 @@ type renderReq struct {
 	isMain bool
 }
 
+type cachedTake struct {
+	absPath     string
+	manifestMod time.Time
+	eventsMod   time.Time
+	markersMod  time.Time
+	checkedAt   time.Time
+	bundle      *take.Bundle
+}
+
 type Controller struct {
 	mu     sync.Mutex
 	evalMu sync.Mutex
@@ -79,6 +91,9 @@ type Controller struct {
 
 	evaluator   *eval.Evaluator
 	audioPlayer AudioPreviewer
+	takeCache   map[string]cachedTake
+	lastAudioFP string
+	audioFPSet  bool
 	cacheMax    int
 	cacheList   *list.List
 	cacheMap    map[frameKey]*list.Element
@@ -127,6 +142,7 @@ func NewController(projectPath string) (*Controller, error) {
 		ShowFocusOverlay: true,
 		evaluator:        ev,
 		audioPlayer:      newPlatformAudioPreview(),
+		takeCache:        make(map[string]cachedTake),
 		cacheMax:         48,
 		cacheList:        list.New(),
 		cacheMap:         make(map[frameKey]*list.Element, 48),
@@ -203,10 +219,116 @@ func (c *Controller) SetOnFrameReady(fn func()) {
 	c.mu.Unlock()
 }
 
+func statModTime(path string) time.Time {
+	if fi, err := os.Stat(path); err == nil {
+		return fi.ModTime()
+	}
+	return time.Time{}
+}
+
+func (c *Controller) loadCachedTakesLocked() map[string]*take.Bundle {
+	if c.Project == nil || len(c.Project.Takes) == 0 {
+		return nil
+	}
+	if c.takeCache == nil {
+		c.takeCache = make(map[string]cachedTake, len(c.Project.Takes))
+	}
+	baseDir := filepath.Dir(c.ProjectPath)
+	now := time.Now()
+	out := make(map[string]*take.Bundle, len(c.Project.Takes))
+	for alias, relPath := range c.Project.Takes {
+		p := relPath
+		if !filepath.IsAbs(p) && baseDir != "" {
+			p = filepath.Join(baseDir, p)
+		}
+		absP, err := filepath.Abs(p)
+		if err != nil {
+			absP = p
+		}
+		if entry, ok := c.takeCache[alias]; ok && entry.absPath == absP && entry.bundle != nil {
+			// Skip filesystem stat syscalls on rapid UI ticks (within 1s TTL).
+			if now.Sub(entry.checkedAt) < time.Second {
+				out[alias] = entry.bundle
+				continue
+			}
+			mMod := statModTime(filepath.Join(absP, "manifest.json"))
+			eMod := statModTime(filepath.Join(absP, "telemetry", "events.jsonl"))
+			kMod := statModTime(filepath.Join(absP, "telemetry", "markers.json"))
+			if mMod.Equal(entry.manifestMod) && eMod.Equal(entry.eventsMod) && kMod.Equal(entry.markersMod) {
+				entry.checkedAt = now
+				c.takeCache[alias] = entry
+				out[alias] = entry.bundle
+				continue
+			}
+		}
+		b, err := take.Load(absP)
+		if err != nil {
+			// Let compiler.Compile report the exact structured error.
+			continue
+		}
+		c.takeCache[alias] = cachedTake{
+			absPath:     absP,
+			manifestMod: statModTime(filepath.Join(absP, "manifest.json")),
+			eventsMod:   statModTime(filepath.Join(absP, "telemetry", "events.jsonl")),
+			markersMod:  statModTime(filepath.Join(absP, "telemetry", "markers.json")),
+			checkedAt:   now,
+			bundle:      b,
+		}
+		out[alias] = b
+	}
+	// Evict removed aliases
+	for alias := range c.takeCache {
+		if _, ok := c.Project.Takes[alias]; !ok {
+			delete(c.takeCache, alias)
+		}
+	}
+	return out
+}
+
+func audioMixFingerprint(tl *renderir.Timeline) string {
+	if tl == nil || len(tl.AudioMix) == 0 || tl.DurationMs <= 0 {
+		return "empty"
+	}
+	var sb strings.Builder
+	sb.Grow(64 + len(tl.AudioMix)*64)
+	sb.WriteString(strconv.FormatInt(tl.DurationMs, 10))
+	sb.WriteByte('|')
+	sb.WriteString(strconv.Itoa(tl.FPS.Num))
+	sb.WriteByte('/')
+	sb.WriteString(strconv.Itoa(tl.FPS.Den))
+	for _, ac := range tl.AudioMix {
+		sb.WriteByte(';')
+		sb.WriteString(ac.ID)
+		sb.WriteByte(',')
+		sb.WriteString(ac.Role)
+		sb.WriteByte(',')
+		sb.WriteString(ac.Path)
+		sb.WriteByte(',')
+		sb.WriteString(strconv.Itoa(ac.StartFrame))
+		sb.WriteByte('-')
+		sb.WriteString(strconv.Itoa(ac.EndFrame))
+		sb.WriteByte(',')
+		sb.WriteString(strconv.FormatFloat(ac.GainDB, 'f', 3, 64))
+		sb.WriteByte(',')
+		sb.WriteString(strconv.FormatInt(ac.FadeInMs, 10))
+		sb.WriteByte(',')
+		sb.WriteString(strconv.FormatInt(ac.FadeOutMs, 10))
+		sb.WriteByte(',')
+		if ac.Loop {
+			sb.WriteByte('1')
+		} else {
+			sb.WriteByte('0')
+		}
+	}
+	return sb.String()
+}
+
 func (c *Controller) recompileLocked() error {
+	preloaded := c.loadCachedTakesLocked()
 	res, err := compiler.Compile(context.Background(), compiler.CompileInput{
 		Project: c.Project,
 		BaseDir: filepath.Dir(c.ProjectPath),
+		Takes:   preloaded,
 	})
 	if err != nil {
 		return err
@@ -228,7 +350,12 @@ func (c *Controller) recompileLocked() error {
 		c.CurrentFrame = 0
 	}
 	if c.audioPlayer != nil {
-		go c.refreshAudioMixAsync(c.Revision, c.Timeline)
+		fp := audioMixFingerprint(c.Timeline)
+		if !c.audioFPSet || fp != c.lastAudioFP {
+			c.lastAudioFP = fp
+			c.audioFPSet = true
+			go c.refreshAudioMixAsync(c.Revision, c.Timeline)
+		}
 	}
 	return nil
 }

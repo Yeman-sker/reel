@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 
 	"reel/internal/mediadecode"
 	"reel/pkg/renderir"
@@ -37,6 +36,7 @@ type Evaluator struct {
 	sources        map[string]mediadecode.FrameSource
 	stageCache     map[stageCacheKey]*ui.Bitmap
 	wallpaperCache map[wallpaperCacheKey]*ui.Bitmap
+	spotlightCache map[spotlightCacheKey]*ui.Bitmap
 }
 
 func NewEvaluator(opts Options) (*Evaluator, error) {
@@ -51,6 +51,7 @@ func NewEvaluator(opts Options) (*Evaluator, error) {
 		sources:        make(map[string]mediadecode.FrameSource),
 		stageCache:     make(map[stageCacheKey]*ui.Bitmap),
 		wallpaperCache: make(map[wallpaperCacheKey]*ui.Bitmap),
+		spotlightCache: make(map[spotlightCacheKey]*ui.Bitmap),
 	}, nil
 }
 
@@ -104,29 +105,9 @@ func (e *Evaluator) getStageBitmap(pack theme.Pack, accentHex string, w, h int) 
 	}
 	e.mu.Unlock()
 
-	// Render Kage stageShader at half resolution for fast crisp atmospheric backdrop
-	// (gradient + glow + vignette + subtle paper grain), then blit to full canvas.
-	sw := max(w/2, 1)
-	sh := max(h/2, 1)
-	rgba := ui.Render(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
-			stageShader.Draw(p, r, shader.Options{
-				Uniforms: map[string]any{
-					"BgTop":     pack.Stage.BgTop.StraightVec4(),
-					"BgBottom":  pack.Stage.BgBottom.StraightVec4(),
-					"GlowColor": pack.Stage.GlowColor.StraightVec4(),
-					"Params": [4]float32{
-						float32(pack.Stage.GlowStrength),
-						float32(pack.Stage.GrainStrength),
-						float32(pack.Stage.Vignette),
-						0,
-					},
-				},
-			})
-		})
-	}, sw, sh, 1)
-
-	bm := ui.NewBitmap(rgba)
+	// Render procedural stage backdrop at half resolution in pure Go and cache
+	// permanently per (theme, accent, w, h) so every frame does a fast L2-friendly blit.
+	bm := renderStageBitmap(pack, max(w/2, 1), max(h/2, 1))
 	e.mu.Lock()
 	e.stageCache[key] = bm
 	e.mu.Unlock()
@@ -250,7 +231,7 @@ func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame 
 				if fromClip != nil && toClip != nil {
 					rawP := float64(frame-activeTrans.StartFrame) / float64(max(activeTrans.EndFrame-activeTrans.StartFrame, 1))
 					t := smoothstep(0, 1, rawP)
-					drawTransitionPair(p, r, pack, tl, frame, activeTrans.Style, t, fromClip, toClip, segBitmaps)
+					e.drawTransitionPair(p, r, pack, tl, frame, activeTrans.Style, t, fromClip, toClip, segBitmaps)
 					return
 				}
 			}
@@ -258,7 +239,7 @@ func (e *Evaluator) EvalFrame(ctx context.Context, tl *renderir.Timeline, frame 
 			if len(activeClips) > 0 {
 				// Draw the topmost (last) active clip
 				clip := activeClips[len(activeClips)-1]
-				drawClip(p, r, pack, tl, frame, clip, segBitmaps[clip.ID], 1.0, 0)
+				e.drawClip(p, r, pack, tl, frame, clip, segBitmaps[clip.ID], 1.0, 0)
 			}
 		})
 	}, tl.Width, tl.Height, 1)
@@ -275,7 +256,7 @@ func findClipByID(clips []*renderir.Clip, id string) *renderir.Clip {
 	return nil
 }
 
-func drawTransitionPair(
+func (e *Evaluator) drawTransitionPair(
 	p *ui.Painter,
 	stage ui.Rect,
 	pack theme.Pack,
@@ -289,14 +270,14 @@ func drawTransitionPair(
 	switch style {
 	case "slide_left":
 		shift := float32(t) * stage.W
-		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t*0.35), -shift*0.4)
-		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(smoothstep(0, 0.35, t)), stage.W-shift)
+		e.drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t*0.35), -shift*0.4)
+		e.drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(smoothstep(0, 0.35, t)), stage.W-shift)
 	case "slide_push":
 		// Spring-eased cinematic horizontal push: outgoing pushes left while incoming pushes cleanly in from right
 		springT := clamp01(EvalSpring(t*0.9, pack.Motion.OverlaySpring))
 		shift := float32(springT) * stage.W
-		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1.0-0.18*springT), -shift)
-		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], 1.0, stage.W-shift)
+		e.drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1.0-0.18*springT), -shift)
+		e.drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], 1.0, stage.W-shift)
 	case "zoom_cut":
 		// Energetic keynote zoom-in transition: outgoing zooms subtly forward & fades, incoming settles into 1.0x
 		springT := clamp01(EvalSpring(t*0.95, pack.Motion.OverlaySpring))
@@ -304,19 +285,19 @@ func drawTransitionPair(
 		inScale := float32(0.92 + 0.08*springT)
 		cx, cy := stage.W*0.5, stage.H*0.5
 		p.Transform(ui.Scaling(outScale, outScale), cx, cy, func() {
-			drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1.0-t), 0)
+			e.drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1.0-t), 0)
 		})
 		p.Transform(ui.Scaling(inScale, inScale), cx, cy, func() {
-			drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(t), 0)
+			e.drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(t), 0)
 		})
 	default:
 		// crossfade / zoom_blur
-		drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t), 0)
-		drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(t), 0)
+		e.drawClip(p, stage, pack, tl, frame, fromClip, bitmaps[fromClip.ID], float32(1-t), 0)
+		e.drawClip(p, stage, pack, tl, frame, toClip, bitmaps[toClip.ID], float32(t), 0)
 	}
 }
 
-func drawClip(
+func (e *Evaluator) drawClip(
 	p *ui.Painter,
 	stage ui.Rect,
 	pack theme.Pack,
@@ -342,7 +323,7 @@ func drawClip(
 			}
 		case renderir.ClipSegment:
 			if clip.Segment != nil && bm != nil {
-				drawSegment(p, stage, pack, tl, frame, clip, bm, alpha)
+				e.drawSegment(p, stage, pack, tl, frame, clip, bm, alpha)
 			}
 		}
 	})
@@ -466,7 +447,7 @@ func evalCameraState(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec
 	return st
 }
 
-func drawSegment(
+func (e *Evaluator) drawSegment(
 	p *ui.Painter,
 	stage ui.Rect,
 	pack theme.Pack,
@@ -533,7 +514,7 @@ func drawSegment(
 					pack.Frame.SpotlightFeather,
 				)
 				if proj.W > 0 && proj.H > 0 {
-					drawSpotlightOverlay(
+					e.drawSpotlightOverlay(
 						p,
 						fr,
 						proj.X+proj.W/2,
@@ -632,35 +613,48 @@ func ProjectFocusToFrame(focus take.NormalizedRect, srcW, srcH float64, crop ren
 	return renderir.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
 }
 
-func drawSpotlightOverlay(p *ui.Painter, fr ui.Rect, cx, cy, hw, hh float64, feather, dimAlpha float32) {
-	// Render spotlight Kage shader into a transparent half-res ui.Canvas so
-	// the focus aperture stays 100% transparent while outer pixels dim smoothly.
+func (e *Evaluator) drawSpotlightOverlay(p *ui.Painter, fr ui.Rect, cx, cy, hw, hh float64, feather, dimAlpha float32) {
 	sw := max(int(math.Round(float64(fr.W)/2)), 16)
 	sh := max(int(math.Round(float64(fr.H)/2)), 16)
 	scaleX := float64(sw) / float64(fr.W)
 	scaleY := float64(sh) / float64(fr.H)
 
-	cv := ui.NewCanvas(sw, sh)
-	cv.Draw(p, func(sp *ui.Painter) {
-		spotlightShader.Draw(sp, ui.Rect{W: float32(sw), H: float32(sh)}, shader.Options{
-			Uniforms: map[string]any{
-				"FocusBox": [4]float32{
-					float32(cx * scaleX),
-					float32(cy * scaleY),
-					float32(hw * scaleX),
-					float32(hh * scaleY),
-				},
-				"SpotParams": [4]float32{
-					float32(16 * scaleX),
-					float32(float64(feather) * scaleX),
-					dimAlpha,
-					0,
-				},
-			},
-		})
-	})
+	scx := cx * scaleX
+	scy := cy * scaleY
+	shw := hw * scaleX
+	shh := hh * scaleY
+	srad := 16.0 * scaleX
+	sfea := float64(feather) * scaleX
 
-	p.Image(cv.Bitmap(), fr, ui.FillBox)
+	key := spotlightCacheKey{
+		sw:       sw,
+		sh:       sh,
+		cx2:      int(math.Round(scx * 2)),
+		cy2:      int(math.Round(scy * 2)),
+		hw2:      int(math.Round(shw * 2)),
+		hh2:      int(math.Round(shh * 2)),
+		feather2: int(math.Round(sfea * 2)),
+		dim255:   int(math.Round(float64(dimAlpha) * 255)),
+	}
+
+	e.mu.Lock()
+	bm := e.spotlightCache[key]
+	e.mu.Unlock()
+
+	if bm == nil {
+		bm = renderSpotlightBitmap(sw, sh, scx, scy, shw, shh, srad, sfea, float64(dimAlpha))
+		e.mu.Lock()
+		if e.spotlightCache == nil {
+			e.spotlightCache = make(map[spotlightCacheKey]*ui.Bitmap, 16)
+		}
+		if len(e.spotlightCache) >= 16 {
+			clear(e.spotlightCache)
+		}
+		e.spotlightCache[key] = bm
+		e.mu.Unlock()
+	}
+
+	p.Image(bm, fr, ui.FillBox)
 }
 
 func drawCallout(
