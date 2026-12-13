@@ -220,7 +220,32 @@ func runVerifyVideo(app *studioApp, outMP4 string) {
 		app.timeline.dragCueMoved = false
 		app.timeline.forcedHoverCueID = ""
 	})
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(240 * time.Millisecond)
+
+	// ── Phase 5: Resources Page (工作台 -> 资源 spring slide, Exports card hover, 成片 -> 工程) ──
+	uiDo(func() {
+		app.activePage = pageResources
+		app.activeResourceTab = resTabExports
+		app.verifyHoverID = ""
+	})
+	time.Sleep(550 * time.Millisecond)
+	uiDo(func() {
+		app.verifyHoverID = "res-export-0"
+		app.forcedTooltips = []string{"res-export-0-play"}
+	})
+	time.Sleep(650 * time.Millisecond)
+	uiDo(func() {
+		app.activeResourceTab = resTabProjects
+		app.verifyHoverID = "res-project-0"
+		app.forcedTooltips = []string{"res-open-folder"}
+	})
+	time.Sleep(650 * time.Millisecond)
+	uiDo(func() {
+		app.activePage = pageWorkbench
+		app.verifyHoverID = ""
+		app.forcedTooltips = nil
+	})
+	time.Sleep(450 * time.Millisecond)
 
 	// Stop capture and transcode cleanly to 60fps H.264 MP4 (faststart, yuv420p).
 	if _, err := session.Stop(context.Background()); err != nil {
@@ -259,6 +284,7 @@ func runVerifyVideo(app *studioApp, outMP4 string) {
 		{name: "verify-zoom-topbar.mp4", crop: "crop=480:200:2080:0"},
 		{name: "verify-zoom-transport.mp4", crop: "crop=620:220:720:1150"},
 		{name: "verify-zoom-timeline.mp4", crop: "crop=960:300:1000:1300"},
+		{name: "verify-zoom-resources.mp4", crop: "crop=1100:760:0:0"},
 	}
 	for _, zc := range zoomCrops {
 		zOut := filepath.Join(outDir, zc.name)

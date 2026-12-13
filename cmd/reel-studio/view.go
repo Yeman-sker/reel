@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"reel/internal/library"
 	"reel/internal/studio"
 	"reel/pkg/authoring"
 	"reel/pkg/renderir"
@@ -43,18 +44,20 @@ func (a *studioApp) view(c *ui.Context) {
 	ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
 		drawPearlBackdrop(p, r)
 	}).Children(func() {
-		if a.ctrl == nil {
-			a.viewWelcome(c)
-		} else {
-			ui.Column(c).Fill().Padding(10, 12, 12, 12).Gap(10).Children(func() {
-				a.viewTopBar(c)
+		ui.Column(c).Fill().Padding(10, 12, 12, 12).Gap(10).Children(func() {
+			a.viewTopBar(c)
+			if a.activePage == pageResources {
+				a.viewResourcesPage(c)
+			} else if a.ctrl == nil {
+				a.viewWelcome(c)
+			} else {
 				ui.Row(c).Grow(1).FillWidth().Gap(10).Children(func() {
 					a.viewViewportColumn(c)
 					a.viewInspectorIsland(c)
 				})
 				a.viewFilmstripTimeline(c)
-			})
-		}
+			}
+		})
 
 		// Top-most global Tooltip overlay (PassThrough so it never intercepts pointer events)
 		ui.Box(c.Key("tooltip-overlay")).
@@ -67,15 +70,21 @@ func (a *studioApp) view(c *ui.Context) {
 }
 
 func (a *studioApp) viewTopBar(c *ui.Context) {
-	diagCount := len(a.ctrl.Diagnostics)
+	diagCount := 0
 	fullTitle := "Reel Studio"
-	shortTitle := "Reel Studio"
-	if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
-		fullTitle = a.ctrl.Project.Title
-		shortTitle = shortProjectTitle(a.ctrl.Project.Title)
+	shortTitle := "打开工程"
+	if a.ctrl != nil {
+		diagCount = len(a.ctrl.Diagnostics)
+		shortTitle = "Reel Studio"
+		if a.ctrl.Project != nil && a.ctrl.Project.Title != "" {
+			fullTitle = a.ctrl.Project.Title
+			shortTitle = shortProjectTitle(a.ctrl.Project.Title)
+		}
 	}
 	diagTip := fullTitle + " · 点击切换工程"
-	if diagCount > 0 {
+	if a.ctrl == nil {
+		diagTip = "选择 project.reel.json 工程文件"
+	} else if diagCount > 0 {
 		diagTip = fmt.Sprintf("%s · %d 项诊断 · 点击切换工程", fullTitle, diagCount)
 	}
 
@@ -84,14 +93,34 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 		FillWidth().
 		Padding(0, 0, 0, 72). // clear macOS traffic lights
 		AlignItems(ui.Center).
-		Gap(6).
+		Gap(10).
 		Children(func() {
 			// Interactive Project Pill: ● Halcyon (click directly opens native project picker)
 			if a.projectPillBtn(c.Key("brand-pill"), shortTitle, diagTip, diagCount > 0).Clicked() {
 				a.promptOpenProject()
 			}
 
+			// Compact Spring Segmented Switcher: 工作台 | 资源 (0ms click-to-slide, zero horizontal jump)
+			pageIdx := 0
+			if a.activePage == pageResources {
+				pageIdx = 1
+			}
+			ui.Box(c.Key("top-nav-wrap")).Width(132).Children(func() {
+				a.springSegmentedControl(c, "top-nav", "", []string{"工作台", "资源"}, pageIdx, fontUI, func(idx int) {
+					if idx == 0 {
+						a.activePage = pageWorkbench
+					} else {
+						a.activePage = pageResources
+						a.triggerResourcesRefresh()
+					}
+				})
+			})
+
 			ui.Spacer(c)
+
+			if a.ctrl == nil {
+				return
+			}
 
 			if a.ctrl.Exporting {
 				progTxt := "导出中…"
@@ -108,42 +137,54 @@ func (a *studioApp) viewTopBar(c *ui.Context) {
 			}
 
 			// Ghost Icon Buttons (26x26px) + Primary CTA Export Icon (26x26px) — Kubai Icons
+			projID := "reel-export"
+			if a.ctrl.Project != nil && a.ctrl.Project.ID != "" {
+				projID = a.ctrl.Project.ID
+			}
 			outBase := filepath.Dir(a.ctrl.ProjectPath)
-			stillBtn := a.ghostToggleIconBtn(c.Key("top-still"), 26, radiusIconBtn, 16, "image", "top-still", "导出封面 · Still", "", tipBelow, false)
-			if stillBtn.Clicked() {
-				dst := filepath.Join(outBase, fmt.Sprintf("still-f%d.png", a.ctrl.CurrentFrame))
-				_ = a.ctrl.ExportStill(context.Background(), dst)
-			}
 
-			sheetBtn := a.ghostToggleIconBtn(c.Key("top-sheet"), 26, radiusIconBtn, 16, "layout-grid", "top-sheet", "审片网格 · Preview Sheet", "", tipBelow, false)
-			if sheetBtn.Clicked() {
-				dst := filepath.Join(outBase, "preview-sheet.png")
-				_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
-			}
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				stillBtn := a.ghostToggleIconBtn(c.Key("top-still"), 26, radiusIconBtn, 16, "image", "top-still", "导出封面 · Still (~/Movies/Reel/Exports)", "", tipBelow, false)
+				if stillBtn.Clicked() {
+					_ = library.EnsureDirs()
+					dst := library.DefaultExportPath(projID+"-cover", ".png")
+					if err := a.ctrl.ExportStill(context.Background(), dst); err == nil {
+						a.triggerResourcesRefresh()
+					}
+				}
 
-			expBtn := ui.Box(c.Key("top-export")).Size(26, 26).Cursor(ui.CursorPointer)
-			expHovered := expBtn.Hovered() || a.isVerifyHovered("top-export")
-			expPressed := expBtn.Pressed()
-			expBtn.Draw(func(p *ui.Painter, r ui.Rect) {
-				drawPrimaryCTAButton(p, r, radiusIconBtn, expHovered, expPressed)
-				expBox := r
-				if expPressed {
-					expBox.Y += 0.5
+				sheetBtn := a.ghostToggleIconBtn(c.Key("top-sheet"), 26, radiusIconBtn, 16, "layout-grid", "top-sheet", "审片网格 · Preview Sheet", "", tipBelow, false)
+				if sheetBtn.Clicked() {
+					dst := filepath.Join(outBase, "preview-sheet.png")
+					_ = a.ctrl.ExportPreviewSheet(context.Background(), dst)
 				}
-				progress := a.iconAnims.Progress("top-export", "upload", expHovered)
-				drawKubaiIcon(p, "upload", centerSquareRect(expBox, 16), colGlassSolid, progress, false)
-				if expHovered || a.isForcedTooltip("top-export") {
-					a.registerTooltip("top-export", "导出视频 · MP4 1080p60", "", r, tipBelow)
-				}
-			})
-			if expBtn.Clicked() && !a.ctrl.Exporting {
-				dst := filepath.Join(outBase, a.ctrl.Project.ID+".mp4")
-				a.ctrl.ExportMP4Async(dst, func() {
-					if a.win != nil {
-						a.win.Update(func() {})
+
+				expBtn := ui.Box(c.Key("top-export")).Size(26, 26).Cursor(ui.CursorPointer)
+				expHovered := expBtn.Hovered() || a.isVerifyHovered("top-export")
+				expPressed := expBtn.Pressed()
+				expBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					drawPrimaryCTAButton(p, r, radiusIconBtn, expHovered, expPressed)
+					expBox := r
+					if expPressed {
+						expBox.Y += 0.5
+					}
+					progress := a.iconAnims.Progress("top-export", "upload", expHovered)
+					drawKubaiIcon(p, "upload", centerSquareRect(expBox, 16), colGlassSolid, progress, false)
+					if expHovered || a.isForcedTooltip("top-export") {
+						a.registerTooltip("top-export", "导出视频 · ~/Movies/Reel/Exports", "", r, tipBelow)
 					}
 				})
-			}
+				if expBtn.Clicked() && !a.ctrl.Exporting {
+					_ = library.EnsureDirs()
+					dst := library.DefaultExportPath(projID, ".mp4")
+					a.ctrl.ExportMP4Async(dst, func() {
+						a.triggerResourcesRefresh()
+						if a.win != nil {
+							a.win.Update(func() {})
+						}
+					})
+				}
+			})
 		})
 }
 

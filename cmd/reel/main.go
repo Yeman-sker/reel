@@ -12,6 +12,7 @@ import (
 	"reel/internal/capture"
 	"reel/internal/draft"
 	"reel/internal/engine"
+	"reel/internal/library"
 	"reel/internal/sink"
 	"reel/pkg/authoring"
 	"reel/pkg/take"
@@ -265,10 +266,25 @@ func cmdRender(ctx context.Context, args []string) error {
 	if err := fs.Parse(reorderFlags(args)); err != nil {
 		return err
 	}
-	if fs.NArg() < 1 || *outPath == "" {
-		return fmt.Errorf("usage: reel render <project.reel.json> --out <path.mp4> [--json]")
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: reel render <project.reel.json> [--out <path.mp4>] [--json]")
 	}
-	resp, err := engine.Render(ctx, fs.Arg(0), *outPath, sink.RenderOptions{
+	projPath := fs.Arg(0)
+	resolvedOut := strings.TrimSpace(*outPath)
+	if resolvedOut == "" {
+		if err := library.EnsureDirs(); err != nil {
+			return err
+		}
+		projID := strings.TrimSuffix(projPath, ".reel.json")
+		if raw, err := os.ReadFile(projPath); err == nil {
+			var proj authoring.Project
+			if err := json.Unmarshal(raw, &proj); err == nil && strings.TrimSpace(proj.ID) != "" {
+				projID = proj.ID
+			}
+		}
+		resolvedOut = library.DefaultExportPath(projID, ".mp4")
+	}
+	resp, err := engine.Render(ctx, projPath, resolvedOut, sink.RenderOptions{
 		Codec:   *codec,
 		Bitrate: *bitrate,
 		Workers: *workers,
@@ -482,6 +498,9 @@ func cmdDraft(ctx context.Context, args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if res.ProjectPath != "" {
+		_ = library.RecordRecentProject(res.ProjectPath)
 	}
 	if *asJSON {
 		return writeJSON(res)

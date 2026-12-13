@@ -19,6 +19,8 @@ var expectedKubaiIcons = []string{
 	"volume-2",
 	"volume-x",
 	"focus",
+	"folder-open",
+	"trash-2",
 }
 
 func TestKubaiIconsParseAndSVGPaths(t *testing.T) {

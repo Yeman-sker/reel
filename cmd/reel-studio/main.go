@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"reel/internal/library"
 	"reel/internal/studio"
 	"reel/pkg/authoring"
 	"reel/pkg/renderir"
@@ -50,25 +51,31 @@ type studioApp struct {
 	syncRender      bool
 	openErr         string
 
-	animKick       chan struct{}
-	frameTooltips  []tooltipItem
-	forcedTooltips []string
-	verifyHoverID  string
-	iconAnims      *kubaiAnimManager
+	animKick          chan struct{}
+	frameTooltips     []tooltipItem
+	forcedTooltips    []string
+	verifyHoverID     string
+	iconAnims         *kubaiAnimManager
+	activePage        string
+	activeResourceTab string
+	resources         *resourcesStore
 }
 
 func newStudioApp(projectPath string) (*studioApp, error) {
 	app := &studioApp{
-		cachedFrm:     -1,
-		clipThumbs:    make(map[string]*ui.Bitmap),
-		clipThumbRevs: make(map[string]uint64),
-		sliders:       make(map[string]*sliderDragState),
-		segments:      make(map[string]*segmentedControlState),
-		transport:     newTransportState(),
-		timeline:      newTimelineState(),
-		wallpapers:    newWallpaperGallery(),
-		animKick:      make(chan struct{}, 1),
-		iconAnims:     newKubaiAnimManager(),
+		cachedFrm:         -1,
+		clipThumbs:        make(map[string]*ui.Bitmap),
+		clipThumbRevs:     make(map[string]uint64),
+		sliders:           make(map[string]*sliderDragState),
+		segments:          make(map[string]*segmentedControlState),
+		transport:         newTransportState(),
+		timeline:          newTimelineState(),
+		wallpapers:        newWallpaperGallery(),
+		animKick:          make(chan struct{}, 1),
+		iconAnims:         newKubaiAnimManager(),
+		activePage:        pageWorkbench,
+		activeResourceTab: resTabExports,
+		resources:         newResourcesStore(),
 	}
 	app.iconAnims.onStart = app.kickAnimLoop
 	if projectPath != "" {
@@ -113,6 +120,10 @@ func (a *studioApp) loadProject(projectPath string) error {
 	a.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
+	}
+	_ = library.RecordRecentProject(projectPath)
+	if a.resources != nil {
+		a.triggerResourcesRefresh()
 	}
 	return nil
 }
@@ -332,9 +343,11 @@ func main() {
 		if *verifyShots != "" {
 			app.syncRender = true
 			app.wallpapers.preloadSync()
+			app.resources.refreshSync()
 			go runVerifyShots(app, *verifyShots)
 		} else if *verifyVideo != "" {
 			app.wallpapers.preloadSync()
+			app.resources.refreshSync()
 			go app.startPlaybackLoop(ctx)
 			go runVerifyVideo(app, *verifyVideo)
 		} else if *recordCinema != "" {
@@ -347,6 +360,7 @@ func main() {
 					app.win.Update(func() {})
 				}
 			})
+			app.triggerResourcesRefresh()
 			go app.startPlaybackLoop(ctx)
 		}
 	})
@@ -433,16 +447,38 @@ func runVerifyShots(app *studioApp, outDir string) {
 
 		// 5. Real hover Tooltip showcase (Export icon below + Play Space keycap above + Cue pearl dot above)
 		captureState("05-iris-tooltip", func() {
+			app.activePage = pageWorkbench
+			app.verifyHoverID = ""
 			app.iconAnims.clearForcedProgress()
 			_ = app.ctrl.SetTheme(theme.KyotoID)
 			app.ctrl.ShowFocusOverlay = true
 			app.ctrl.SelectNode("cam-share-drawer")
 			app.forcedTooltips = []string{"top-export", "tr-play", "cue-cam-share-drawer"}
 		})
+
+		// 6. Resources Page — Exports 3-column grid with card hover overlay actions & Tooltip
+		captureState("06-resources-exports", func() {
+			app.activePage = pageResources
+			app.activeResourceTab = resTabExports
+			app.verifyHoverID = "res-export-0"
+			app.forcedTooltips = []string{"res-export-0-play"}
+			app.iconAnims.clearForcedProgress()
+		})
+
+		// 7. Resources Page — Projects list with hover reveal button
+		captureState("07-resources-projects", func() {
+			app.activePage = pageResources
+			app.activeResourceTab = resTabProjects
+			app.verifyHoverID = "res-project-0"
+			app.forcedTooltips = []string{"res-open-folder"}
+			app.iconAnims.clearForcedProgress()
+		})
 	}
 
 	// 4. Compact Luminous Pearl × Iris welcome gallery screen (no project loaded)
 	captureState("04-iris-welcome", func() {
+		app.activePage = pageWorkbench
+		app.verifyHoverID = ""
 		app.forcedTooltips = nil
 		app.iconAnims.clearForcedProgress()
 		app.mu.Lock()
