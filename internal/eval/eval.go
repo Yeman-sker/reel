@@ -448,7 +448,96 @@ type cameraState struct {
 	spotlight float64
 }
 
+func isContinuousCameraTrack(track []renderir.CameraKeyframe) bool {
+	return len(track) > 0 && track[0].Continuous
+}
+
+func evalCameraEase(ease string, t float64) float64 {
+	t = clamp01(t)
+	switch ease {
+	case "linear":
+		return t
+	case "smoothstep":
+		return t * t * (3.0 - 2.0*t)
+	default: // "min_jerk": zero initial/final velocity & acceleration (cinema gimbal)
+		return t * t * t * (10.0 + t*(-15.0+6.0*t))
+	}
+}
+
+func keyframeToCameraState(kf renderir.CameraKeyframe) cameraState {
+	cx, cy := kf.CenterX, kf.CenterY
+	if cx == 0 && cy == 0 && kf.FocusRect.Valid() {
+		cx, cy = kf.FocusRect.Center()
+	}
+	return cameraState{
+		zoom:      max(kf.Zoom, 1.0),
+		focusX:    clamp01(cx),
+		focusY:    clamp01(cy),
+		focusRect: kf.FocusRect,
+		spotlight: clamp01(kf.Spotlight),
+	}
+}
+
+func interpCameraState(from, to cameraState, e float64) cameraState {
+	rect := to.focusRect
+	if from.spotlight > 0.01 && to.spotlight > 0.01 && from.focusRect.Valid() && to.focusRect.Valid() {
+		rect = take.NormalizedRect{
+			X: lerp(from.focusRect.X, to.focusRect.X, e),
+			Y: lerp(from.focusRect.Y, to.focusRect.Y, e),
+			W: lerp(from.focusRect.W, to.focusRect.W, e),
+			H: lerp(from.focusRect.H, to.focusRect.H, e),
+		}
+	} else if to.spotlight <= 0.01 && from.spotlight > 0.01 {
+		rect = from.focusRect
+	}
+	return cameraState{
+		zoom:      lerp(from.zoom, to.zoom, e),
+		focusX:    lerp(from.focusX, to.focusX, e),
+		focusY:    lerp(from.focusY, to.focusY, e),
+		focusRect: rect,
+		spotlight: lerp(from.spotlight, to.spotlight, e),
+	}
+}
+
+func evalContinuousCameraState(track []renderir.CameraKeyframe, frame int) cameraState {
+	neutral := cameraState{
+		zoom:      1.0,
+		focusX:    0.5,
+		focusY:    0.5,
+		focusRect: take.NormalizedRect{X: 0, Y: 0, W: 1, H: 1},
+		spotlight: 0,
+	}
+	if len(track) == 0 {
+		return neutral
+	}
+
+	prev := neutral
+	for i, kf := range track {
+		cur := keyframeToCameraState(kf)
+		if i == 0 && kf.StartFrame == kf.PeakFrame {
+			prev = cur
+		}
+		if frame < kf.StartFrame {
+			return prev
+		}
+		if frame < kf.PeakFrame {
+			span := max(kf.PeakFrame-kf.StartFrame, 1)
+			t := float64(frame-kf.StartFrame) / float64(span)
+			return interpCameraState(prev, cur, evalCameraEase(kf.Ease, t))
+		}
+		if frame <= kf.HoldEnd {
+			return cur
+		}
+		prev = cur
+	}
+	return prev
+}
+
 func evalCameraState(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec, frame int) cameraState {
+	if isContinuousCameraTrack(seg.CameraTrack) {
+		return evalContinuousCameraState(seg.CameraTrack, frame)
+	}
+
 	st := cameraState{
 		zoom:      1.0,
 		focusX:    0.5,
@@ -484,7 +573,7 @@ func evalCameraState(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec
 	return st
 }
 
-// PerspectiveTiltState holds restrained optical 3D tilt angles (strictly <= 3.5°)
+// PerspectiveTiltState holds restrained optical 3D tilt angles (strictly <= 3.5°; <= 2.8° for continuous choreography)
 // and coupled depth shadow offsets for a segment frame.
 type PerspectiveTiltState struct {
 	YawDeg       float64
@@ -493,7 +582,7 @@ type PerspectiveTiltState struct {
 	ShadowShiftY float64
 }
 
-// ComputePerspectiveTilt derives a restrained micro-3D optical tilt (<= 3.5°)
+// ComputePerspectiveTilt derives a restrained micro-3D optical tilt
 // smoothly coupled to camera pan velocity and zoom progress.
 func ComputePerspectiveTilt(seg *renderir.SegmentClip, fps float64, sp theme.SpringSpec, clipStart, frame int) PerspectiveTiltState {
 	if seg == nil || !seg.PerspectiveTilt {
@@ -505,6 +594,26 @@ func ComputePerspectiveTilt(seg *renderir.SegmentClip, fps float64, sp theme.Spr
 	vx := (cur.focusX - prev.focusX) * max(fps, 1)
 	vy := (cur.focusY - prev.focusY) * max(fps, 1)
 	zProg := clamp01((cur.zoom - 1.0) / 0.55)
+
+	if isContinuousCameraTrack(seg.CameraTrack) {
+		// Continuous choreography: couple tilt primarily to real pan velocity (<= 2.8°),
+		// returning cleanly to near-level poise during static holds.
+		velYaw := clampRange(vx*3.8, -2.5, 2.5)
+		velPitch := clampRange(-vy*3.0, -2.2, 2.2)
+		localSec := float64(max(frame-clipStart, 0)) / max(fps, 1)
+		restWeight := 1.0 - zProg
+		breatheYaw := math.Sin(localSec*0.70) * 0.35 * restWeight
+		breathePitch := math.Cos(localSec*0.55) * 0.20 * restWeight
+
+		yaw := clampRange(velYaw+breatheYaw, -2.8, 2.8)
+		pitch := clampRange(velPitch+breathePitch, -2.8, 2.8)
+		return PerspectiveTiltState{
+			YawDeg:       yaw,
+			PitchDeg:     pitch,
+			ShadowShiftX: -yaw * 4.2,
+			ShadowShiftY: pitch * 3.2,
+		}
+	}
 
 	offsetYaw := (cur.focusX - 0.5) * 4.2 * zProg
 	velYaw := clampRange(vx*2.0, -1.6, 1.6)

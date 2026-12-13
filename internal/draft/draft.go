@@ -260,24 +260,7 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 		}
 	}
 
-	aspectLabel := string(aspect)
-	if aspect == authoring.AspectPoster {
-		aspectLabel = "1:√2 Poster"
-	}
-	footer := fmt.Sprintf("%s · %s", strings.ToUpper(string(style)), aspectLabel)
-
-	comp := make([]authoring.Node, 0, len(loaded)*2+2)
-	comp = append(comp, authoring.Node{
-		ID:         "intro",
-		Kind:       authoring.NodeTitleCard,
-		DurationMs: preset.titleDurMs,
-		TitleCard: &authoring.TitleCardSpec{
-			Eyebrow:  preset.eyebrow,
-			Title:    title,
-			Subtitle: subtitle,
-			Footer:   footer,
-		},
-	})
+	comp := make([]authoring.Node, 0, len(loaded)*2)
 
 	summary := Summary{
 		TakeCount:       len(loaded),
@@ -286,16 +269,18 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 	}
 
 	for i, lt := range loaded {
-		trID := fmt.Sprintf("tr-%d", i+1)
-		comp = append(comp, authoring.Node{
-			ID:   trID,
-			Kind: authoring.NodeTransition,
-			Transition: &authoring.TransitionSpec{
-				Style:      preset.transitionStyle,
-				DurationMs: preset.transitionMs,
-			},
-		})
-		summary.Transitions++
+		if i > 0 {
+			trID := fmt.Sprintf("tr-%d", i)
+			comp = append(comp, authoring.Node{
+				ID:   trID,
+				Kind: authoring.NodeTransition,
+				Transition: &authoring.TransitionSpec{
+					Style:      preset.transitionStyle,
+					DurationMs: preset.transitionMs,
+				},
+			})
+			summary.Transitions++
+		}
 
 		durMs := lt.analysis.DurationMs
 		if durMs <= 0 {
@@ -306,12 +291,10 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 		}
 
 		ramps := buildSpeedRamps(lt.analysis.IdleSpans, durMs, preset.maxRampRate)
-		cues := buildCameraCues(lt.alias, lt.analysis, durMs, preset)
-		callouts := buildCallouts(lt.alias, lt.bundle, lt.analysis, durMs, cues)
+		camPath := buildCameraPath(lt.alias, lt.analysis, durMs, preset)
 
 		summary.SpeedRamps += len(ramps)
-		summary.CameraCues += len(cues)
-		summary.Callouts += len(callouts)
+		summary.CameraCues += len(camPath)
 
 		segNode := authoring.Node{
 			ID:   fmt.Sprintf("seg-%s", lt.alias),
@@ -321,8 +304,7 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 				InMs:       0,
 				OutMs:      durMs,
 				SpeedRamps: ramps,
-				Camera:     cues,
-				Callouts:   callouts,
+				CameraPath: camPath,
 			},
 		}
 		if lt.bundle.Manifest.Source.Kind == take.SourceImage {
@@ -579,6 +561,103 @@ func buildCameraCues(alias string, an *analyze.TakeAnalysis, durMs int64, preset
 		cues = append(cues, cue)
 	}
 	return cues
+}
+
+// buildCameraPath creates a continuous cinematic camera_path from up to 4 curated
+// highlights: slow push-in establish -> tight close-up -> hold-zoom pan-follow -> pull-back settle.
+func buildCameraPath(alias string, an *analyze.TakeAnalysis, durMs int64, preset stylePreset) []authoring.CameraPose {
+	cues := buildCameraCues(alias, an, durMs, preset)
+	if len(cues) == 0 {
+		return nil
+	}
+
+	poses := make([]authoring.CameraPose, 0, len(cues)+3)
+	// Act 1: Establish wide shot (1.00x)
+	poses = append(poses, authoring.CameraPose{
+		ID:           fmt.Sprintf("pose-%s-establish", alias),
+		At:           "0ms",
+		TransitionMs: 0,
+		HoldMs:       300,
+		Zoom:         1.0,
+		Center:       &authoring.CameraPoint{X: 0.5, Y: 0.5},
+		Spotlight:    0,
+		Ease:         "min_jerk",
+	})
+
+	// Curated close-up & pan-follow poses (never snapping back to 1.0x between poses)
+	var lastEndMs int64 = 300
+	for i, c := range cues {
+		var atMs int64
+		_, _ = fmt.Sscanf(c.At, "%dms", &atMs)
+		if i == 0 && atMs >= 1600 {
+			// Gentle breathing push-in before the first close-up
+			pushAt := atMs - 850
+			poses = append(poses, authoring.CameraPose{
+				ID:           fmt.Sprintf("pose-%s-breathe", alias),
+				At:           fmt.Sprintf("%dms", pushAt),
+				TransitionMs: pushAt - 300,
+				HoldMs:       0,
+				Zoom:         1.06,
+				Center:       &authoring.CameraPoint{X: 0.5, Y: 0.5},
+				Spotlight:    0,
+				Ease:         "min_jerk",
+			})
+		}
+
+		zoom := c.Zoom
+		if i == 0 {
+			zoom = math.Max(zoom, 1.62)
+		} else {
+			zoom = math.Max(zoom, 1.54)
+		}
+		zoom = math.Round(zoom*100) / 100
+
+		holdMs := max(c.HoldMs, 900)
+		if i+1 < len(cues) {
+			var nextAt int64
+			_, _ = fmt.Sscanf(cues[i+1].At, "%dms", &nextAt)
+			if maxHold := nextAt - atMs - 850; maxHold >= 300 && holdMs > maxHold {
+				holdMs = maxHold
+			}
+		}
+
+		pose := authoring.CameraPose{
+			ID:           fmt.Sprintf("pose-%s-%d", alias, i+1),
+			At:           fmt.Sprintf("%dms", atMs),
+			TransitionMs: 850,
+			HoldMs:       holdMs,
+			Zoom:         zoom,
+			Spotlight:    c.Spotlight * 0.72,
+			Ease:         "min_jerk",
+		}
+		if c.TargetUI != "" {
+			pose.TargetUI = c.TargetUI
+		} else if c.FocusRect != nil {
+			fr := *c.FocusRect
+			pose.FocusRect = &fr
+		}
+		poses = append(poses, pose)
+		lastEndMs = atMs + holdMs
+	}
+
+	// Final Act: Smooth pull-back settle to full 1.00x panorama
+	if durMs >= 3000 && lastEndMs+700 < durMs {
+		settleAt := durMs - 650
+		if settleAt < lastEndMs+650 {
+			settleAt = min(durMs, lastEndMs+850)
+		}
+		poses = append(poses, authoring.CameraPose{
+			ID:           fmt.Sprintf("pose-%s-settle", alias),
+			At:           fmt.Sprintf("%dms", settleAt),
+			TransitionMs: min(1000, max(settleAt-lastEndMs, 550)),
+			HoldMs:       max(durMs-settleAt, 0),
+			Zoom:         1.0,
+			Center:       &authoring.CameraPoint{X: 0.5, Y: 0.5},
+			Spotlight:    0,
+			Ease:         "min_jerk",
+		})
+	}
+	return poses
 }
 
 func buildCallouts(alias string, b *take.Bundle, an *analyze.TakeAnalysis, durMs int64, cues []authoring.CameraCue) []authoring.CalloutSpec {

@@ -285,6 +285,7 @@ func main() {
 	projectFlag := flag.String("project", "", "Path to project.reel.json (optional; launches welcome view if omitted)")
 	verifyShots := flag.String("verify-shots", "", "Capture 5 Retina 2x Luminous Pearl verification screenshots and exit")
 	verifyVideo := flag.String("verify-video", "", "Record a 60fps interactive verification MP4 via background ScreenCaptureKit and exit")
+	recordCinema := flag.String("record-cinema", "", "Record a calm 16s 5-act cinematic 60fps MP4 via background ScreenCaptureKit and exit")
 	flag.Parse()
 
 	projectPath := *projectFlag
@@ -309,7 +310,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		stateKey := "reel-studio-pearl"
-		if *verifyShots != "" || *verifyVideo != "" {
+		if *verifyShots != "" || *verifyVideo != "" || *recordCinema != "" {
 			stateKey = ""
 		}
 		app.win = mygo.NewWindow(mygo.WindowOptions{
@@ -336,6 +337,10 @@ func main() {
 			app.wallpapers.preloadSync()
 			go app.startPlaybackLoop(ctx)
 			go runVerifyVideo(app, *verifyVideo)
+		} else if *recordCinema != "" {
+			app.wallpapers.preloadSync()
+			go app.startPlaybackLoop(ctx)
+			go runCinemaTake(app, *recordCinema)
 		} else {
 			app.wallpapers.preloadAsync(func() {
 				if app.win != nil {

@@ -74,6 +74,10 @@ type CameraKeyframe struct {
 	FocusSource FocusSource         `json:"focus_source"`
 	Zoom        float64             `json:"zoom"`
 	Spotlight   float64             `json:"spotlight"`
+	Continuous  bool                `json:"continuous,omitempty"`
+	CenterX     float64             `json:"center_x,omitempty"`
+	CenterY     float64             `json:"center_y,omitempty"`
+	Ease        string              `json:"ease,omitempty"`
 }
 
 type CalloutClip struct {

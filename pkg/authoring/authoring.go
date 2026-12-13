@@ -98,6 +98,28 @@ type CameraCue struct {
 	Spotlight  float64              `json:"spotlight,omitempty"`
 }
 
+// CameraPoint is a normalized [0,1]x[0,1] composition center for continuous camera choreography.
+type CameraPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// CameraPose defines one continuous cinematography keyframe in a segment's camera_path.
+// Adjacent poses transition directly from pose-to-pose without snapping back to 1.0x.
+type CameraPose struct {
+	ID           string               `json:"id"`
+	At           string               `json:"at,omitempty"`
+	HoldMs       int64                `json:"hold_ms,omitempty"`
+	TransitionMs int64                `json:"transition_ms,omitempty"` // default 800ms
+	Zoom         float64              `json:"zoom,omitempty"`          // default 1.0
+	Center       *CameraPoint         `json:"center,omitempty"`
+	FocusRect    *take.NormalizedRect `json:"focus_rect,omitempty"`
+	TargetUI     string               `json:"target_ui,omitempty"`
+	MarkerID     string               `json:"marker_id,omitempty"`
+	Spotlight    float64              `json:"spotlight,omitempty"`
+	Ease         string               `json:"ease,omitempty"` // "min_jerk" (default) | "smoothstep" | "linear"
+}
+
 type CalloutSpec struct {
 	ID         string `json:"id"`
 	At         string `json:"at,omitempty"`
@@ -135,6 +157,7 @@ type SegmentSpec struct {
 	UseProductAccent *bool           `json:"use_product_accent,omitempty"`
 	PerspectiveTilt  *bool           `json:"perspective_tilt,omitempty"`
 	Camera           []CameraCue     `json:"camera,omitempty"`
+	CameraPath       []CameraPose    `json:"camera_path,omitempty"`
 	Callouts         []CalloutSpec   `json:"callouts,omitempty"`
 }
 

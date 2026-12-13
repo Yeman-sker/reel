@@ -116,3 +116,61 @@ func TestTitleCardStaggerAndPosterRender(t *testing.T) {
 		t.Fatalf("got poster frame %dx%d, want 1080x1530", img.Bounds().Dx(), img.Bounds().Dy())
 	}
 }
+
+func TestContinuousCameraPathNeverSnapsBack(t *testing.T) {
+	sp := theme.MustGet(theme.KyotoID).Motion.CameraSpring
+	seg := &renderir.SegmentClip{
+		PerspectiveTilt: true,
+		CameraTrack: []renderir.CameraKeyframe{
+			{
+				ID:         "establish",
+				StartFrame: 0, PeakFrame: 0, HoldEnd: 60, EndFrame: 60,
+				Zoom: 1.0, CenterX: 0.5, CenterY: 0.5, Spotlight: 0,
+				Continuous: true, Ease: "min_jerk",
+			},
+			{
+				ID:         "inspector-closeup",
+				StartFrame: 60, PeakFrame: 120, HoldEnd: 210, EndFrame: 210,
+				Zoom: 1.82, CenterX: 0.86, CenterY: 0.25, Spotlight: 0.45,
+				FocusRect:  take.NormalizedRect{X: 0.78, Y: 0.10, W: 0.20, H: 0.30},
+				Continuous: true, Ease: "min_jerk",
+			},
+			{
+				ID:         "slider-pan-follow",
+				StartFrame: 210, PeakFrame: 270, HoldEnd: 360, EndFrame: 360,
+				Zoom: 1.65, CenterX: 0.86, CenterY: 0.52, Spotlight: 0.40,
+				FocusRect:  take.NormalizedRect{X: 0.78, Y: 0.42, W: 0.20, H: 0.20},
+				Continuous: true, Ease: "min_jerk",
+			},
+			{
+				ID:         "settle",
+				StartFrame: 360, PeakFrame: 420, HoldEnd: 480, EndFrame: 480,
+				Zoom: 1.0, CenterX: 0.5, CenterY: 0.5, Spotlight: 0,
+				Continuous: true, Ease: "min_jerk",
+			},
+		},
+	}
+
+	// Between inspector-closeup (1.82x) and slider-pan-follow (1.65x), zoom must NEVER dip below 1.65x!
+	for f := 120; f <= 360; f++ {
+		st := evalCameraState(seg, 60, sp, f)
+		if st.zoom < 1.6499 {
+			t.Fatalf("frame %d: continuous pan-follow snapped zoom down to %.3f (must stay >= 1.65)", f, st.zoom)
+		}
+		tilt := ComputePerspectiveTilt(seg, 60, sp, 0, f)
+		if math.Abs(tilt.YawDeg) > 2.8001 || math.Abs(tilt.PitchDeg) > 2.8001 {
+			t.Fatalf("frame %d: continuous tilt exceeded 2.8° limit: yaw=%.3f pitch=%.3f", f, tilt.YawDeg, tilt.PitchDeg)
+		}
+	}
+
+	// Midpoint of pan-follow (frame 240) must smoothly interpolate centerY between 0.25 and 0.52
+	mid := evalCameraState(seg, 60, sp, 240)
+	if math.Abs(mid.focusY-0.385) > 0.01 {
+		t.Fatalf("frame 240 midpoint focusY=%.3f, want ~0.385", mid.focusY)
+	}
+	// Static hold at frame 165 should have near-zero tilt velocity
+	holdTilt := ComputePerspectiveTilt(seg, 60, sp, 0, 165)
+	if math.Abs(holdTilt.YawDeg) > 0.05 || math.Abs(holdTilt.PitchDeg) > 0.05 {
+		t.Fatalf("frame 165 static hold expected near-zero tilt, got yaw=%.3f pitch=%.3f", holdTilt.YawDeg, holdTilt.PitchDeg)
+	}
+}

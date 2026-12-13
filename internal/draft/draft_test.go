@@ -179,34 +179,28 @@ func TestGenerateStylesAndCompile(t *testing.T) {
 			t.Fatalf("style %s: unexpected perspective_tilt %v", tc.style, res.Project.PerspectiveTilt)
 		}
 
-		// Verify title duration, transition style, speed ramps, restrained cues (>=1.6s), and smart callout avoidance
-		intro := res.Project.Composition[0]
-		if intro.DurationMs != tc.wantTitle {
-			t.Fatalf("style %s: title duration=%dms, want %dms", tc.style, intro.DurationMs, tc.wantTitle)
+		// Verify zero default title_card/callouts, speed ramps, and continuous camera_path (never snapping back to 1.0x)
+		if len(res.Project.Composition) != 1 || res.Project.Composition[0].Kind != authoring.NodeSegment {
+			t.Fatalf("style %s: expected clean single-segment composition without default title_card, got %+v", tc.style, res.Project.Composition)
 		}
-		tr := res.Project.Composition[1]
-		if tr.Transition == nil || tr.Transition.Style != tc.wantTrans {
-			t.Fatalf("style %s: transition=%v, want %q", tc.style, tr.Transition, tc.wantTrans)
-		}
-		seg := res.Project.Composition[2].Segment
+		seg := res.Project.Composition[0].Segment
 		if len(seg.SpeedRamps) != 1 || seg.SpeedRamps[0].Rate < 2.0 || seg.SpeedRamps[0].Rate > 3.0 {
 			t.Fatalf("style %s: unexpected speed ramps: %+v", tc.style, seg.SpeedRamps)
 		}
-		if len(seg.Camera) != 2 {
-			t.Fatalf("style %s: expected 2 restrained cues (filtering out too-close 3000ms), got %d: %+v", tc.style, len(seg.Camera), seg.Camera)
+		if len(seg.Callouts) != 0 {
+			t.Fatalf("style %s: expected 0 default callouts, got %d", tc.style, len(seg.Callouts))
 		}
-		if seg.Camera[0].TargetUI != "share-btn" {
-			t.Fatalf("style %s: expected cue[0] to prioritize target_ui=share-btn, got %+v", tc.style, seg.Camera[0])
+		if len(seg.CameraPath) < 4 {
+			t.Fatalf("style %s: expected continuous camera_path with establish + highlights + settle, got %d: %+v", tc.style, len(seg.CameraPath), seg.CameraPath)
 		}
-		if len(seg.Callouts) != 2 {
-			t.Fatalf("style %s: expected 2 callouts, got %d", tc.style, len(seg.Callouts))
+		foundTargetUI := false
+		for _, p := range seg.CameraPath {
+			if p.TargetUI == "share-btn" {
+				foundTargetUI = true
+			}
 		}
-		// Right-side hotspot -> bottom_left; lower-third hotspot -> top
-		if seg.Callouts[0].Position != "bottom_left" {
-			t.Fatalf("style %s: callout[0] expected bottom_left to avoid right hotspot, got %q", tc.style, seg.Callouts[0].Position)
-		}
-		if seg.Callouts[1].Position != "top" {
-			t.Fatalf("style %s: callout[1] expected top to avoid bottom hotspot, got %q", tc.style, seg.Callouts[1].Position)
+		if !foundTargetUI {
+			t.Fatalf("style %s: expected camera_path to prioritize target_ui=share-btn, got %+v", tc.style, seg.CameraPath)
 		}
 
 		// Ensure the generated project compiles cleanly with zero errors

@@ -359,95 +359,243 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				}
 			}
 
-			// Solve Camera Cues
-			for idx, cue := range node.Segment.Camera {
-				cueID := cue.ID
-				if cueID == "" {
-					cueID = fmt.Sprintf("%s.cam.%d", node.ID, idx)
+			// Solve Continuous Camera Path (takes precedence when present; never snaps back to 1.0x)
+			if len(node.Segment.CameraPath) > 0 {
+				type resolvedPose struct {
+					idx     int
+					id      string
+					atMs    int64
+					transMs int64
+					holdMs  int64
+					zoom    float64
+					cx, cy  float64
+					rect    take.NormalizedRect
+					src     renderir.FocusSource
+					spot    float64
+					ease    string
 				}
-				cueAtMs, miss, err := resolveTimeExpr(cue.At, anchorEnv{
-					bpm:      in.Project.BPM,
-					take:     curTake,
-					allTakes: takes,
-				})
-				if err != nil {
-					return nil, fmt.Errorf("compiler: camera cue %q at %q: %w", cueID, cue.At, err)
-				}
-				if miss != "" {
-					diags = append(diags, renderir.Diagnostic{
-						Severity: renderir.SeverityWarning,
-						Code:     "MISSING_MARKER",
-						NodeID:   cueID,
-						Message:  fmt.Sprintf("marker %q not found in camera cue %q", miss, cueID),
+				poses := make([]resolvedPose, 0, len(node.Segment.CameraPath))
+				for idx, pose := range node.Segment.CameraPath {
+					poseID := pose.ID
+					if poseID == "" {
+						poseID = fmt.Sprintf("%s.pose.%d", node.ID, idx)
+					}
+					poseAtMs, miss, err := resolveTimeExpr(pose.At, anchorEnv{
+						bpm:      in.Project.BPM,
+						take:     curTake,
+						allTakes: takes,
+					})
+					if err != nil {
+						return nil, fmt.Errorf("compiler: camera_path pose %q at %q: %w", poseID, pose.At, err)
+					}
+					if miss != "" {
+						diags = append(diags, renderir.Diagnostic{
+							Severity: renderir.SeverityWarning,
+							Code:     "MISSING_MARKER",
+							NodeID:   poseID,
+							Message:  fmt.Sprintf("marker %q not found in camera_path pose %q", miss, poseID),
+						})
+					}
+					if pose.At == "" && pose.MarkerID != "" {
+						if mk, ok := curTake.FindMarker(pose.MarkerID); ok {
+							poseAtMs = mk.TMs - node.Segment.InMs
+						}
+					}
+					if poseAtMs < 0 {
+						poseAtMs = 0
+					}
+
+					transMs := pose.TransitionMs
+					if transMs < 0 {
+						transMs = 0
+					}
+					if pose.TransitionMs == 0 && !(idx == 0 && poseAtMs == 0) {
+						transMs = 800
+					}
+					holdMs := pose.HoldMs
+					if holdMs < 0 {
+						holdMs = 0
+					}
+
+					rect := take.NormalizedRect{X: 0, Y: 0, W: 1, H: 1}
+					src := renderir.FocusFullViewport
+					if pose.FocusRect != nil || pose.TargetUI != "" || pose.MarkerID != "" {
+						rect, src = solveFocus(authoring.CameraCue{
+							FocusRect: pose.FocusRect,
+							TargetUI:  pose.TargetUI,
+							MarkerID:  pose.MarkerID,
+						}, curTake, node.Segment.InMs+poseAtMs, &diags, poseID)
+					}
+					cx, cy := rect.Center()
+					if pose.Center != nil {
+						cx = clamp01(pose.Center.X)
+						cy = clamp01(pose.Center.Y)
+					}
+					zoom := pose.Zoom
+					if zoom < 1.0 {
+						if zoom <= 0 && src != renderir.FocusFullViewport {
+							zoom = defaultZoomForFocus(rect, src)
+						} else {
+							zoom = 1.0
+						}
+					}
+					spot := clamp01(pose.Spotlight)
+					ease := strings.ToLower(strings.TrimSpace(pose.Ease))
+					if ease == "" {
+						ease = "min_jerk"
+					}
+					poses = append(poses, resolvedPose{
+						idx:     idx,
+						id:      poseID,
+						atMs:    poseAtMs,
+						transMs: transMs,
+						holdMs:  holdMs,
+						zoom:    zoom,
+						cx:      cx,
+						cy:      cy,
+						rect:    rect,
+						src:     src,
+						spot:    spot,
+						ease:    ease,
 					})
 				}
+				sort.SliceStable(poses, func(i, j int) bool { return poses[i].atMs < poses[j].atMs })
 
-				// If cue references a marker and At was empty, snap to marker time.
-				if cue.At == "" && cue.MarkerID != "" {
-					if mk, ok := curTake.FindMarker(cue.MarkerID); ok {
-						cueAtMs = mk.TMs - node.Segment.InMs
-					} else {
+				prevHoldEnd := startFrame
+				for i, p := range poses {
+					absPeak := startFrame + fps.MsToFrame(p.atMs)
+					if absPeak > endFrame {
+						absPeak = endFrame
+					}
+					if absPeak < prevHoldEnd {
+						absPeak = prevHoldEnd
+					}
+					absStart := absPeak - fps.MsToFrame(p.transMs)
+					if i == 0 && p.atMs == 0 && p.transMs == 0 {
+						absStart = startFrame
+					}
+					if absStart < prevHoldEnd {
+						absStart = prevHoldEnd
+					}
+					if absStart > absPeak {
+						absStart = absPeak
+					}
+					absHoldEnd := absPeak + fps.MsToFrame(p.holdMs)
+					if absHoldEnd > endFrame {
+						absHoldEnd = endFrame
+					}
+					if absHoldEnd < absPeak {
+						absHoldEnd = absPeak
+					}
+					prevHoldEnd = absHoldEnd
+
+					segClip.CameraTrack = append(segClip.CameraTrack, renderir.CameraKeyframe{
+						ID:          p.id,
+						StartFrame:  absStart,
+						PeakFrame:   absPeak,
+						HoldEnd:     absHoldEnd,
+						EndFrame:    absHoldEnd,
+						FocusRect:   p.rect,
+						FocusSource: p.src,
+						Zoom:        p.zoom,
+						Spotlight:   p.spot,
+						Continuous:  true,
+						CenterX:     p.cx,
+						CenterY:     p.cy,
+						Ease:        p.ease,
+					})
+				}
+			} else {
+				// Solve legacy Camera Cues
+				for idx, cue := range node.Segment.Camera {
+					cueID := cue.ID
+					if cueID == "" {
+						cueID = fmt.Sprintf("%s.cam.%d", node.ID, idx)
+					}
+					cueAtMs, miss, err := resolveTimeExpr(cue.At, anchorEnv{
+						bpm:      in.Project.BPM,
+						take:     curTake,
+						allTakes: takes,
+					})
+					if err != nil {
+						return nil, fmt.Errorf("compiler: camera cue %q at %q: %w", cueID, cue.At, err)
+					}
+					if miss != "" {
 						diags = append(diags, renderir.Diagnostic{
 							Severity: renderir.SeverityWarning,
 							Code:     "MISSING_MARKER",
 							NodeID:   cueID,
-							Message:  fmt.Sprintf("marker_id %q not found in take %q", cue.MarkerID, curTake.Manifest.ID),
+							Message:  fmt.Sprintf("marker %q not found in camera cue %q", miss, cueID),
 						})
 					}
-				}
 
-				cueDurMs := cue.DurationMs
-				if cueDurMs <= 0 {
-					cueDurMs = 1400
-				}
-				holdMs := cue.HoldMs
-				if holdMs <= 0 {
-					holdMs = cueDurMs / 2
-				}
-				rampInMs := max((cueDurMs-holdMs)/2, 200)
-				if rampInMs*2 > cueDurMs {
-					rampInMs = cueDurMs / 2
-					holdMs = 0
-				}
+					// If cue references a marker and At was empty, snap to marker time.
+					if cue.At == "" && cue.MarkerID != "" {
+						if mk, ok := curTake.FindMarker(cue.MarkerID); ok {
+							cueAtMs = mk.TMs - node.Segment.InMs
+						} else {
+							diags = append(diags, renderir.Diagnostic{
+								Severity: renderir.SeverityWarning,
+								Code:     "MISSING_MARKER",
+								NodeID:   cueID,
+								Message:  fmt.Sprintf("marker_id %q not found in take %q", cue.MarkerID, curTake.Manifest.ID),
+							})
+						}
+					}
 
-				focusRect, focusSource := solveFocus(cue, curTake, node.Segment.InMs+cueAtMs, &diags, cueID)
-				zoom := cue.Zoom
-				if zoom <= 0 {
-					zoom = defaultZoomForFocus(focusRect, focusSource)
-				}
-				spotlight := cue.Spotlight
-				if spotlight < 0 {
-					spotlight = 0
-				}
-				if spotlight > 1 {
-					spotlight = 1
-				}
+					cueDurMs := cue.DurationMs
+					if cueDurMs <= 0 {
+						cueDurMs = 1400
+					}
+					holdMs := cue.HoldMs
+					if holdMs <= 0 {
+						holdMs = cueDurMs / 2
+					}
+					rampInMs := max((cueDurMs-holdMs)/2, 200)
+					if rampInMs*2 > cueDurMs {
+						rampInMs = cueDurMs / 2
+						holdMs = 0
+					}
 
-				absStart := startFrame + fps.MsToFrame(cueAtMs)
-				absPeak := absStart + fps.MsToFrame(rampInMs)
-				absHoldEnd := absPeak + fps.MsToFrame(holdMs)
-				absEnd := absStart + fps.MsToFrame(cueDurMs)
-				if absEnd > endFrame {
-					absEnd = endFrame
-				}
-				if absHoldEnd > absEnd {
-					absHoldEnd = absEnd
-				}
-				if absPeak > absHoldEnd {
-					absPeak = absHoldEnd
-				}
+					focusRect, focusSource := solveFocus(cue, curTake, node.Segment.InMs+cueAtMs, &diags, cueID)
+					zoom := cue.Zoom
+					if zoom <= 0 {
+						zoom = defaultZoomForFocus(focusRect, focusSource)
+					}
+					spotlight := cue.Spotlight
+					if spotlight < 0 {
+						spotlight = 0
+					}
+					if spotlight > 1 {
+						spotlight = 1
+					}
 
-				segClip.CameraTrack = append(segClip.CameraTrack, renderir.CameraKeyframe{
-					ID:          cueID,
-					StartFrame:  absStart,
-					PeakFrame:   absPeak,
-					HoldEnd:     absHoldEnd,
-					EndFrame:    absEnd,
-					FocusRect:   focusRect,
-					FocusSource: focusSource,
-					Zoom:        zoom,
-					Spotlight:   spotlight,
-				})
+					absStart := startFrame + fps.MsToFrame(cueAtMs)
+					absPeak := absStart + fps.MsToFrame(rampInMs)
+					absHoldEnd := absPeak + fps.MsToFrame(holdMs)
+					absEnd := absStart + fps.MsToFrame(cueDurMs)
+					if absEnd > endFrame {
+						absEnd = endFrame
+					}
+					if absHoldEnd > absEnd {
+						absHoldEnd = absEnd
+					}
+					if absPeak > absHoldEnd {
+						absPeak = absHoldEnd
+					}
+
+					segClip.CameraTrack = append(segClip.CameraTrack, renderir.CameraKeyframe{
+						ID:          cueID,
+						StartFrame:  absStart,
+						PeakFrame:   absPeak,
+						HoldEnd:     absHoldEnd,
+						EndFrame:    absEnd,
+						FocusRect:   focusRect,
+						FocusSource: focusSource,
+						Zoom:        zoom,
+						Spotlight:   spotlight,
+					})
+				}
 			}
 
 			// Solve Callouts
