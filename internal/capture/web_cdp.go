@@ -11,6 +11,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -406,16 +407,26 @@ func (s *webSession) resolveActionTarget(ctx context.Context, st ActionStep) (px
 }
 
 func (s *webSession) smoothMoveTo(ctx context.Context, dstX, dstY float64, dur time.Duration) bool {
-	if dur <= 0 {
-		dur = 240 * time.Millisecond
-	}
-	steps := max(int(dur/(20*time.Millisecond)), 6)
 	startX, startY := s.curX, s.curY
+	dist := math.Hypot(dstX-startX, dstY-startY)
+	vpDiag := math.Hypot(s.bounds.W, s.bounds.H)
+	if vpDiag <= 0 {
+		vpDiag = 1600
+	}
+	normDist := dist / vpDiag
+	// Adaptive minimum duration so long glides stay silky-smooth at ~60Hz with small per-step deltas.
+	minDur := time.Duration(140+normDist*360) * time.Millisecond
+	if dur <= 0 {
+		dur = minDur
+	} else if dur < minDur {
+		dur = minDur
+	}
+	steps := max(int(math.Ceil(float64(dur)/float64(16*time.Millisecond))), 10)
 	stepDur := dur / time.Duration(steps)
 	for i := 1; i <= steps; i++ {
 		t := float64(i) / float64(steps)
-		// Smoothstep ease for natural human pointer glide
-		ease := t * t * (3 - 2*t)
+		// Quintic smootherstep ease-in-out for organic 60fps pointer glide.
+		ease := t * t * t * (t*(t*6-15) + 10)
 		nx := startX + (dstX-startX)*ease
 		ny := startY + (dstY-startY)*ease
 		_, _ = s.cdp.Call(ctx, "Input.dispatchMouseEvent", map[string]any{
@@ -553,7 +564,7 @@ func (s *webSession) runActionScript(steps []ActionStep) {
 			if dur <= 0 {
 				dur = 350 * time.Millisecond
 			}
-			nSteps := max(int(dur/(35*time.Millisecond)), 6)
+			nSteps := max(int(dur/(24*time.Millisecond)), 10)
 			stepDY := st.DY / float64(nSteps)
 			stepDur := dur / time.Duration(nSteps)
 			for i := 0; i < nSteps; i++ {
@@ -570,6 +581,7 @@ func (s *webSession) runActionScript(steps []ActionStep) {
 					return
 				}
 			}
+			s.captureNow()
 
 		case ActionMark:
 			s.telemetry.MarkAt(time.Now(), st.Label, MarkMeta{Note: st.Note})
