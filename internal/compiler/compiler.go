@@ -260,14 +260,16 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			if cursorStyle == "" {
 				cursorStyle = strings.ToLower(strings.TrimSpace(in.Project.CursorStyle))
 			}
-			if cursorStyle != "macos" {
-				cursorStyle = "figma"
+			switch cursorStyle {
+			case "cua", "figma", "macos":
+			default:
+				cursorStyle = "cua"
 			}
 			cursorColor := strings.TrimSpace(node.Segment.CursorColor)
 			if cursorColor == "" {
 				cursorColor = strings.TrimSpace(in.Project.CursorColor)
 			}
-			if cursorColor == "" && cursorStyle == "figma" && accentColor != "" {
+			if cursorColor == "" && (cursorStyle == "cua" || cursorStyle == "figma") && accentColor != "" {
 				cursorColor = accentColor
 			}
 			cursorLabel := strings.TrimSpace(node.Segment.CursorLabel)

@@ -195,19 +195,68 @@ func buildRoundedContour(verts [][2]float64, radii []float64, anchorApex0 bool) 
 	return out
 }
 
-// renderCursorSprite builds a 4x4 (16 samples/px) supersampled crisp Figma or macOS cursor sprite
-// with warm rounded vertices, a single clean Gaussian micro-shadow, and optional 4x SDF label pill.
+// CuaDefaultColor is the signature sky-cyan fill (#5EC0E8) from trycua/cua (MIT).
+var CuaDefaultColor = theme.Color{R: 0x5E, G: 0xC0, B: 0xE8, A: 255}
+
+// buildCuaCursorContour samples the official trycua/cua CURSOR_PATH cubic Bézier contour
+// (from trycua/cua libs/typescript/cursor-motion/src/render.ts, MIT License)
+// on its 128x128 canvas, translated so hotspot (55, 30) sits strictly at (0, 0).
+func buildCuaCursorContour(scale float64) [][2]float64 {
+	type cubicSeg struct {
+		p0, p1, p2, p3 [2]float64
+		steps          int
+	}
+	// Exact official CURSOR_PATH:
+	// M55 30 C48 28 42 33 43 41 C43 41 64 98 64 98 C67 106 73 106 77 99
+	// C77 99 86 79 86 79 C88 75 91 72 95 70 C95 70 108 63 108 63
+	// C115 59 114 53 107 50 C107 50 55 30 55 30 Z
+	segs := []cubicSeg{
+		{[2]float64{55, 30}, [2]float64{48, 28}, [2]float64{42, 33}, [2]float64{43, 41}, 12},
+		{[2]float64{43, 41}, [2]float64{43, 41}, [2]float64{64, 98}, [2]float64{64, 98}, 4},
+		{[2]float64{64, 98}, [2]float64{67, 106}, [2]float64{73, 106}, [2]float64{77, 99}, 12},
+		{[2]float64{77, 99}, [2]float64{77, 99}, [2]float64{86, 79}, [2]float64{86, 79}, 4},
+		{[2]float64{86, 79}, [2]float64{88, 75}, [2]float64{91, 72}, [2]float64{95, 70}, 10},
+		{[2]float64{95, 70}, [2]float64{95, 70}, [2]float64{108, 63}, [2]float64{108, 63}, 4},
+		{[2]float64{108, 63}, [2]float64{115, 59}, [2]float64{114, 53}, [2]float64{107, 50}, 12},
+		{[2]float64{107, 50}, [2]float64{107, 50}, [2]float64{55, 30}, [2]float64{55, 30}, 4},
+	}
+	const hotX, hotY = 55.0, 30.0
+	out := make([][2]float64, 0, 64)
+	for _, seg := range segs {
+		for i := 0; i < seg.steps; i++ {
+			t := float64(i) / float64(seg.steps)
+			u := 1.0 - t
+			u2, t2 := u*u, t*t
+			x := u2*u*seg.p0[0] + 3*u2*t*seg.p1[0] + 3*u*t2*seg.p2[0] + t2*t*seg.p3[0]
+			y := u2*u*seg.p0[1] + 3*u2*t*seg.p1[1] + 3*u*t2*seg.p2[1] + t2*t*seg.p3[1]
+			out = append(out, [2]float64{(x - hotX) * scale, (y - hotY) * scale})
+		}
+	}
+	return out
+}
+
+// renderCursorSprite builds a 4x4 (16 samples/px) supersampled crisp Cua (default), Figma,
+// or macOS cursor sprite with soft glow/shadow and optional 4x SDF collaborator label pill.
 func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx int) *cursorSprite {
 	if sizePx < 16 {
 		sizePx = 16
 	}
 	heightScale := float64(sizePx) / 32.0
+	isCua := style == "" || style == "cua"
 
-	var designVerts [][2]float64
-	var designRadii []float64
-	var designH float64
-	if style == "macos" {
-		designVerts = [][2]float64{
+	var verts [][2]float64
+	var strokeW float64
+	var pillAnchorX, pillAnchorY float64
+
+	if isCua {
+		// Cua official DISPLAY_SIZE = 42 on 128-unit canvas, scaled by heightScale
+		cuaScale := (42.0 / 128.0) * heightScale
+		verts = buildCuaCursorContour(cuaScale)
+		strokeW = 5.2 * cuaScale // Cua official 5/128 pure-white border (~1.7px at 1080p)
+		pillAnchorX = 56.0 * cuaScale
+		pillAnchorY = 54.0 * cuaScale
+	} else if style == "macos" {
+		designVerts := [][2]float64{
 			{0.0, 0.0},
 			{0.0, 21.5},
 			{5.1, 16.6},
@@ -216,61 +265,72 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 			{8.3, 15.1},
 			{15.4, 15.1},
 		}
-		designRadii = []float64{0.4, 0.6, 0.6, 0.7, 0.7, 0.6, 0.6}
-		designH = 24.4
+		designRadii := []float64{0.4, 0.6, 0.6, 0.7, 0.7, 0.6, 0.6}
+		unitScale := float64(sizePx) / 24.4
+		roundedDesign := buildRoundedContour(designVerts, designRadii, true)
+		verts = make([][2]float64, len(roundedDesign))
+		for i, v := range roundedDesign {
+			verts[i] = [2]float64{v[0] * unitScale, v[1] * unitScale}
+		}
+		strokeW = 2.0 * heightScale
+		pillAnchorX = 14.2 * unitScale
+		pillAnchorY = 13.8 * unitScale
 	} else {
 		// Warm, friendly rounded Figma asymmetric dart (apex strictly anchored at 0,0)
-		designVerts = [][2]float64{
-			{0.0, 0.0},   // warm rounded tip apex
-			{5.5, 17.8},  // smooth rounded left wingtip
-			{9.0, 11.6},  // soft organic concave tail fillet
-			{16.4, 10.7}, // smooth rounded right wingtip
+		designVerts := [][2]float64{
+			{0.0, 0.0},
+			{5.5, 17.8},
+			{9.0, 11.6},
+			{16.4, 10.7},
 		}
-		designRadii = []float64{1.25, 2.20, 2.75, 2.20}
-		designH = 17.8
+		designRadii := []float64{1.25, 2.20, 2.75, 2.20}
+		unitScale := float64(sizePx) / 17.8
+		roundedDesign := buildRoundedContour(designVerts, designRadii, true)
+		verts = make([][2]float64, len(roundedDesign))
+		for i, v := range roundedDesign {
+			verts[i] = [2]float64{v[0] * unitScale, v[1] * unitScale}
+		}
+		strokeW = 2.0 * heightScale
+		pillAnchorX = 14.2 * unitScale
+		pillAnchorY = 13.8 * unitScale
 	}
 
-	unitScale := float64(sizePx) / designH
-	strokeW := 2.0 * heightScale // exact uniform 2.0px pure-white outer border at 1080p
-	shadowDY := 2.2 * heightScale
-	shadowSigma := 1.45 * heightScale // ~2.8px soft visual blur radius
-	const shadowAlpha = 0.22
-
-	// Build smooth rounded contour in design space anchored with apex 0 at (0,0),
-	// then scale into output pixel space.
-	roundedDesign := buildRoundedContour(designVerts, designRadii, true)
-	verts := make([][2]float64, len(roundedDesign))
 	var minVX, minVY, maxVX, maxVY float64
-	for i, v := range roundedDesign {
-		vx := v[0] * unitScale
-		vy := v[1] * unitScale
-		verts[i] = [2]float64{vx, vy}
-		if vx < minVX {
-			minVX = vx
+	for _, v := range verts {
+		if v[0] < minVX {
+			minVX = v[0]
 		}
-		if vy < minVY {
-			minVY = vy
+		if v[1] < minVY {
+			minVY = v[1]
 		}
-		if vx > maxVX {
-			maxVX = vx
+		if v[0] > maxVX {
+			maxVX = v[0]
 		}
-		if vy > maxVY {
-			maxVY = vy
+		if v[1] > maxVY {
+			maxVY = v[1]
 		}
 	}
 
-	pad := math.Ceil(strokeW + shadowSigma*3.2 + shadowDY + 3.0)
+	shadowDY := 2.0 * heightScale
+	shadowSigma := 1.40 * heightScale
+	shadowAlpha := 0.22
+	glowSpread := 0.0
+	if isCua {
+		shadowAlpha = 0.16
+		glowSpread = 9.0 * heightScale // Cua signature soft same-color aura
+	}
+
+	pad := math.Ceil(strokeW + math.Max(shadowSigma*3.2+shadowDY, glowSpread) + 3.0)
 	tipX := pad - minVX
 	tipY := pad - minVY
 
-	// Optional 2x supersampled collaborator label pill rendered via mygo/ui at 2x DPR
-	// and cleanly box-downsampled to 1x so text & teardrop border are razor-sharp.
+	// Optional 4x SDF collaborator label pill with 2x supersampled white text
 	var pillImg *image.RGBA
 	var pillOffX, pillOffY int
 	if label != "" {
 		pillImg = renderCursorLabelPill1x(label, fillCol, heightScale)
-		pillOffX = int(math.Round(tipX + 14.2*unitScale))
-		pillOffY = int(math.Round(tipY + 13.8*unitScale))
+		pillOffX = int(math.Round(tipX + pillAnchorX))
+		pillOffY = int(math.Round(tipY + pillAnchorY))
 	}
 
 	w := int(math.Ceil(tipX + maxVX + pad))
@@ -365,7 +425,13 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 	}
 	blurShadow := gaussianBlurMask(shiftedSil, w, h, shadowSigma)
 
-	// Pass 3: Composite foreground (src) OVER clean Gaussian shadow (dst) in premultiplied RGBA
+	// Pass 2b (Cua): soft same-color ambient glow matching Cua GLOW_LAYERS without muddy overblur
+	var cuaGlow []float64
+	if isCua {
+		cuaGlow = gaussianBlurMask(silMask, w, h, 3.2*heightScale)
+	}
+
+	// Pass 3: Composite foreground (src) OVER Cua colored glow & clean Gaussian shadow (dst)
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	const shR = 15.0 / 255.0
 	const shG = 15.0 / 255.0
@@ -380,6 +446,17 @@ func renderCursorSprite(style string, fillCol theme.Color, label string, sizePx 
 			dstG := shG * sa
 			dstB := shB * sa
 			dstA := sa
+
+			if isCua && cuaGlow != nil {
+				ga := cuaGlow[idx] * 0.34
+				if ga > 0.001 {
+					invGA := 1.0 - ga
+					dstR = fillRf*ga + dstR*invGA
+					dstG = fillGf*ga + dstG*invGA
+					dstB = fillBf*ga + dstB*invGA
+					dstA = ga + dstA*invGA
+				}
+			}
 
 			srcR, srcG, srcB, srcA := fgR[idx], fgG[idx], fgB[idx], fgA[idx]
 			invSrcA := 1.0 - srcA
@@ -652,10 +729,12 @@ func renderCursorLabelPill1x(label string, fillCol theme.Color, heightScale floa
 // getCursorSprite returns a cached 4x supersampled cursor sprite for the segment and output stage height.
 func (e *Evaluator) getCursorSprite(seg *renderir.SegmentClip, stageH float32) *cursorSprite {
 	style := seg.CursorStyle
-	if style != "macos" {
-		style = "figma"
+	switch style {
+	case "cua", "figma", "macos":
+	default:
+		style = "cua"
 	}
-	fillCol := ResolveFigmaCursorColor(seg)
+	fillCol := ResolveCursorColor(seg)
 	if style == "macos" {
 		fillCol = theme.Color{R: 18, G: 22, B: 28, A: 255}
 	}

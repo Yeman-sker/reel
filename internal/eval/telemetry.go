@@ -199,6 +199,27 @@ func drawClickRipples(
 	}
 }
 
+// ResolveCursorColor resolves the interior fill color for Cua (default) or Figma cursor:
+// explicit cursor_color > segment product accent_color > Cua sky-cyan #5EC0E8 (or Figma ink #18181B).
+func ResolveCursorColor(seg *renderir.SegmentClip) theme.Color {
+	if seg != nil {
+		if seg.CursorColor != "" {
+			if col, ok := theme.ParseHexColor(seg.CursorColor); ok {
+				return col
+			}
+		}
+		if seg.AccentColor != "" {
+			if col, ok := theme.ParseHexColor(seg.AccentColor); ok {
+				return col
+			}
+		}
+		if seg.CursorStyle == "figma" {
+			return theme.Color{R: 24, G: 24, B: 27, A: 255} // #18181B
+		}
+	}
+	return CuaDefaultColor // #5EC0E8
+}
+
 // ResolveFigmaCursorColor resolves the interior fill color for the Figma-style vector cursor:
 // explicit cursor_color > segment product accent_color > Figma signature deep ink (#18181B).
 func ResolveFigmaCursorColor(seg *renderir.SegmentClip) theme.Color {
@@ -291,15 +312,16 @@ func buildAsymmetricRoundRect(x, y, w, h, rTL, rTR, rBR, rBL float32) *ui.Path {
 	return &p
 }
 
-// drawVectorCursor blits a cached 4x supersampled Figma (default) or macOS cursor sprite,
-// strictly anchored at the needle tip (sp.tipX, sp.tipY) so click compression (~0.86x)
-// pins the tip pixel with zero drift and crisp anti-aliased edges.
+// drawVectorCursor blits a cached 4x supersampled Cua (default), Figma, or macOS cursor sprite,
+// strictly anchored at the needle tip (sp.tipX, sp.tipY) with velocity-coupled banking (<= ±8°),
+// optional comet trail, and Cua's gentle 4s idle float (strictly zeroed during clicks & movement).
 func (e *Evaluator) drawVectorCursor(
 	p *ui.Painter,
 	stage ui.Rect,
 	seg *renderir.SegmentClip,
 	crop renderir.Rect,
 	fr ui.Rect,
+	fps float64,
 	frame int,
 	clipAlpha float32,
 ) {
@@ -307,11 +329,13 @@ func (e *Evaluator) drawVectorCursor(
 		return
 	}
 	var pt *renderir.CursorPoint
+	ptIdx := -1
 	lo, hi := 0, len(seg.CursorTrack)-1
 	for lo <= hi {
 		mid := (lo + hi) / 2
 		if seg.CursorTrack[mid].Frame == frame {
 			pt = &seg.CursorTrack[mid]
+			ptIdx = mid
 			break
 		}
 		if seg.CursorTrack[mid].Frame < frame {
@@ -340,12 +364,11 @@ func (e *Evaluator) drawVectorCursor(
 		return
 	}
 
-	// Optional smooth tapered Comet Trail flowing softly from the dart's tail (zero harsh beads)
+	// Optional smooth tapered Comet Trail flowing softly from the cursor's tail (zero harsh beads)
 	if len(pt.Trail) > 0 {
-		trailCol := ResolveFigmaCursorColor(seg)
+		trailCol := ResolveCursorColor(seg)
 		srcW := float64(seg.SourceWidth)
 		srcH := float64(seg.SourceHeight)
-		// Anchor trail head slightly behind the needle tip inside the dart body
 		tailOffX := float32(7.0)
 		tailOffY := float32(9.0)
 		prevX, prevY := px+tailOffX, py+tailOffY
@@ -372,19 +395,57 @@ func (e *Evaluator) drawVectorCursor(
 		}
 	}
 
+	// Cua signature gentle 4-second idle breathing float (strictly disabled during clicks & motion)
+	var floatX, floatY, floatRotDeg float32
+	isCua := seg.CursorStyle == "" || seg.CursorStyle == "cua"
+	if isCua && math.Abs(float64(press-1.0)) < 0.002 && math.Abs(pt.HeadingRad) < 0.002 && ptIdx > 0 {
+		nearClick := false
+		for _, rip := range seg.ClickRipples {
+			df := frame - rip.Frame
+			if df >= -3 && df <= rip.DurationFrames {
+				nearClick = true
+				break
+			}
+		}
+		if !nearClick {
+			// Count consecutive stationary frames to ramp float smoothly in
+			idleFrames := 0
+			for k := ptIdx - 1; k >= 0 && idleFrames < 600; k-- {
+				prev := seg.CursorTrack[k]
+				if math.Hypot(prev.X-pt.X, prev.Y-pt.Y) > 0.0008 || math.Abs(prev.PressScale-1.0) > 0.002 {
+					break
+				}
+				idleFrames++
+			}
+			idleSec := float64(idleFrames) / max(fps, 1.0)
+			if idleSec > 0.25 {
+				ramp := clamp01((idleSec - 0.25) / 0.45)
+				ang := math.Mod(idleSec-0.25, 4.0) / 4.0 * 2.0 * math.Pi
+				scaleH := float32(max(float64(stage.H)/1080.0, 0.5))
+				floatX = float32(math.Sin(ang)*1.3*ramp) * scaleH
+				floatY = float32((math.Cos(ang)-1.0)*1.3*ramp) * scaleH
+				floatRotDeg = float32(math.Cos(ang) * 1.2 * ramp)
+			}
+		}
+	}
+
+	drawPX := px + floatX
+	drawPY := py + floatY
+
 	var dstX, dstY, dstW, dstH float32
-	if math.Abs(float64(press-1.0)) < 0.002 && math.Abs(pt.HeadingRad) < 0.002 {
+	totalRotDeg := float32(clampRange(pt.HeadingRad*180.0/math.Pi, -8.0, 8.0)) + floatRotDeg
+	if math.Abs(float64(press-1.0)) < 0.002 && math.Abs(float64(totalRotDeg)) < 0.05 && floatX == 0 && floatY == 0 {
 		// 1:1 pixel-snapped blit on resting/upright frames for maximum razor sharpness
-		dstX = float32(math.Round(float64(px))) - sp.tipX
-		dstY = float32(math.Round(float64(py))) - sp.tipY
+		dstX = float32(math.Round(float64(drawPX))) - sp.tipX
+		dstY = float32(math.Round(float64(drawPY))) - sp.tipY
 		dstW = sp.w
 		dstH = sp.h
 	} else {
-		// Tip-anchored click compression (~0.78x..1.04x) pinned strictly at (px, py)
+		// Tip-anchored click compression (~0.78x..1.04x) pinned strictly at (drawPX, drawPY)
 		dstW = sp.w * press
 		dstH = sp.h * press
-		dstX = px - sp.tipX*press
-		dstY = py - sp.tipY*press
+		dstX = drawPX - sp.tipX*press
+		dstY = drawPY - sp.tipY*press
 	}
 
 	var imgOpts ui.ImageOptions
@@ -394,9 +455,8 @@ func (e *Evaluator) drawVectorCursor(
 	srcRect := ui.Rect{X: 0, Y: 0, W: sp.w, H: sp.h}
 	dstRect := ui.Rect{X: dstX, Y: dstY, W: dstW, H: dstH}
 
-	if math.Abs(pt.HeadingRad) >= 0.002 {
-		bankDeg := float32(clampRange(pt.HeadingRad*180.0/math.Pi, -8.0, 8.0))
-		p.Transform(ui.Rotation(bankDeg), px, py, func() {
+	if math.Abs(float64(totalRotDeg)) >= 0.05 {
+		p.Transform(ui.Rotation(totalRotDeg), drawPX, drawPY, func() {
 			p.ImageRegion(sp.bm, srcRect, dstRect, imgOpts)
 		})
 	} else {

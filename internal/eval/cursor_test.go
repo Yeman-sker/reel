@@ -210,3 +210,34 @@ func TestClickPressCurveAndStyles(t *testing.T) {
 		}
 	}
 }
+
+func TestCuaCursorContourHotspotAndDefaultColor(t *testing.T) {
+	// 1. Default Cua fill color priority: cursor_color > accent_color > #5EC0E8
+	cDef := ResolveCursorColor(&renderir.SegmentClip{CursorStyle: "cua"})
+	if cDef.R != 0x5E || cDef.G != 0xC0 || cDef.B != 0xE8 {
+		t.Fatalf("expected Cua default #5EC0E8, got %+v", cDef)
+	}
+	cAcc := ResolveCursorColor(&renderir.SegmentClip{CursorStyle: "cua", AccentColor: "#5B55B4"})
+	if cAcc.R != 0x5B || cAcc.G != 0x55 || cAcc.B != 0xB4 {
+		t.Fatalf("expected accent #5B55B4, got %+v", cAcc)
+	}
+	cExp := ResolveCursorColor(&renderir.SegmentClip{CursorStyle: "cua", AccentColor: "#5B55B4", CursorColor: "#112233"})
+	if cExp.R != 0x11 || cExp.G != 0x22 || cExp.B != 0x33 {
+		t.Fatalf("expected explicit #112233, got %+v", cExp)
+	}
+
+	// 2. Official Cua cubic Bézier contour closes cleanly and starts at hotspot (55,30) -> (0,0)
+	contour := buildCuaCursorContour(42.0 / 128.0)
+	if len(contour) < 40 {
+		t.Fatalf("expected dense cubic Bézier contour, got %d points", len(contour))
+	}
+	if contour[0][0] != 0 || contour[0][1] != 0 {
+		t.Fatalf("expected Cua hotspot (55,30) mapped to (0,0), got %+v", contour[0])
+	}
+
+	// 3. Sprite generation for Cua default + label pill succeeds and caches cleanly
+	sp := renderCursorSprite("cua", CuaDefaultColor, "Reel", 32)
+	if sp == nil || sp.bm == nil || sp.w <= 32 || sp.h <= 32 {
+		t.Fatalf("unexpected Cua sprite: %+v", sp)
+	}
+}

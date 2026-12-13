@@ -625,7 +625,7 @@ func (e *Evaluator) drawSegment(
 
 			// Telemetry visuals inside the clipped window frame: click impact FX + 4x supersampled vector cursor
 			drawClickRipples(p, seg, crop, fr, pack, fps, frame, clipAlpha)
-			e.drawVectorCursor(p, stage, seg, crop, fr, frame, clipAlpha)
+			e.drawVectorCursor(p, stage, seg, crop, fr, fps, frame, clipAlpha)
 		})
 
 		// Crisp outer 1px hairline border
