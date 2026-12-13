@@ -37,6 +37,7 @@ type Evaluator struct {
 	stageCache     map[stageCacheKey]*ui.Bitmap
 	wallpaperCache map[wallpaperCacheKey]*ui.Bitmap
 	spotlightCache map[spotlightCacheKey]*ui.Bitmap
+	cursorCache    map[cursorSpriteKey]*cursorSprite
 }
 
 func NewEvaluator(opts Options) (*Evaluator, error) {
@@ -52,6 +53,7 @@ func NewEvaluator(opts Options) (*Evaluator, error) {
 		stageCache:     make(map[stageCacheKey]*ui.Bitmap),
 		wallpaperCache: make(map[wallpaperCacheKey]*ui.Bitmap),
 		spotlightCache: make(map[spotlightCacheKey]*ui.Bitmap),
+		cursorCache:    make(map[cursorSpriteKey]*cursorSprite),
 	}, nil
 }
 
@@ -621,9 +623,9 @@ func (e *Evaluator) drawSegment(
 			// Subtle inner top highlight
 			p.Stroke(fr, toUIColor(pack.Frame.InnerHighlight, 0.45*a), radius, 1)
 
-			// Telemetry visuals inside the clipped window frame: click ripples + smooth vector cursor
+			// Telemetry visuals inside the clipped window frame: click ripples + 4x supersampled vector cursor
 			drawClickRipples(p, seg, crop, fr, pack, frame, clipAlpha)
-			drawVectorCursor(p, seg, crop, fr, frame, clipAlpha)
+			e.drawVectorCursor(p, stage, seg, crop, fr, frame, clipAlpha)
 		})
 
 		// Crisp outer 1px hairline border

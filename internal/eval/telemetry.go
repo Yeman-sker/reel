@@ -161,11 +161,12 @@ func buildAsymmetricRoundRect(x, y, w, h, rTL, rTR, rBR, rBL float32) *ui.Path {
 	return &p
 }
 
-// drawVectorCursor renders the iconic Figma asymmetric dart pointer (default) or legacy
-// macOS arrow ("macos"), anchored strictly at the tip (0, 0) during click-press compression,
-// with optional Figma collaborator label pill.
-func drawVectorCursor(
+// drawVectorCursor blits a cached 4x supersampled Figma (default) or macOS cursor sprite,
+// strictly anchored at the needle tip (sp.tipX, sp.tipY) so click compression (~0.86x)
+// pins the tip pixel with zero drift and crisp anti-aliased edges.
+func (e *Evaluator) drawVectorCursor(
 	p *ui.Painter,
+	stage ui.Rect,
 	seg *renderir.SegmentClip,
 	crop renderir.Rect,
 	fr ui.Rect,
@@ -204,92 +205,33 @@ func drawVectorCursor(
 		press = 1.0
 	}
 
-	if seg.CursorStyle == "macos" {
-		scale := press * 1.45
-		buildMacArrow := func(ox, oy float32) *ui.Path {
-			coords := [][2]float32{
-				{0, 0},
-				{0, 21.5},
-				{5.1, 16.6},
-				{8.8, 24.4},
-				{12.0, 22.9},
-				{8.3, 15.1},
-				{15.4, 15.1},
-			}
-			var path ui.Path
-			path.MoveTo(ox+coords[0][0]*scale, oy+coords[0][1]*scale)
-			for _, c := range coords[1:] {
-				path.LineTo(ox+c[0]*scale, oy+c[1]*scale)
-			}
-			path.Close()
-			return &path
-		}
-		p.FillPath(buildMacArrow(px+1.5, py+3.0), ui.RGBA(0, 0, 0, 0.28*alpha))
-		arrow := buildMacArrow(px, py)
-		p.StrokePath(arrow, 2.8, ui.RGBA(255, 255, 255, 0.96*alpha))
-		p.FillPath(arrow, ui.RGBA(18, 22, 28, 0.98*alpha))
+	sp := e.getCursorSprite(seg, stage.H)
+	if sp == nil || sp.bm == nil {
 		return
 	}
 
-	// Default: Iconic Figma asymmetric dart pointer
-	// Tip strictly anchored at (0, 0) so click compression (~0.86x) never drifts the tip pixel.
-	scale := press * 1.48
-	figmaVerts := [][2]float32{
-		{0.0, 0.0},   // needle tip (pinned at 0,0)
-		{5.4, 17.8},  // sleek left wingtip
-		{8.9, 11.4},  // classic concave tail notch
-		{16.4, 10.6}, // crisp right wingtip
+	var dstX, dstY, dstW, dstH float32
+	if math.Abs(float64(press-1.0)) < 0.002 {
+		// 1:1 pixel-snapped blit on resting/gliding frames for maximum razor sharpness
+		dstX = float32(math.Round(float64(px))) - sp.tipX
+		dstY = float32(math.Round(float64(py))) - sp.tipY
+		dstW = sp.w
+		dstH = sp.h
+	} else {
+		// Tip-anchored click compression (~0.86x) pinned strictly at (px, py)
+		dstW = sp.w * press
+		dstH = sp.h * press
+		dstX = px - sp.tipX*press
+		dstY = py - sp.tipY*press
 	}
-	figmaRadii := []float32{0.55, 1.05, 0.95, 1.05}
 
-	// Layer 1: Soft directional micro-shadow (rgba(15,15,24,0.24), dy ~2px)
-	shadowPath := buildRoundedPolyPath(px+0.6, py+2.1, scale, figmaVerts, figmaRadii)
-	p.StrokePath(shadowPath, 5.6, ui.RGBA(15, 15, 24, 0.08*alpha))
-	p.StrokePath(shadowPath, 3.8, ui.RGBA(15, 15, 24, 0.13*alpha))
-	p.FillPath(shadowPath, ui.RGBA(15, 15, 24, 0.16*alpha))
-
-	// Layer 2: Plump pure-white outer border (~2.0px visible net width outside fill)
-	arrow := buildRoundedPolyPath(px, py, scale, figmaVerts, figmaRadii)
-	p.StrokePath(arrow, 4.2, ui.RGBA(255, 255, 255, 0.99*alpha))
-
-	// Layer 3: Rich solid interior fill (cursor_color / product accent / #18181B)
-	fillCol := ResolveFigmaCursorColor(seg)
-	p.FillPath(arrow, toUIColor(fillCol, float64(alpha)))
-
-	// Optional Layer 4: Figma collaborator name pill anchored to bottom-right of dart
-	if seg.CursorLabel != "" {
-		labelSpan := ui.Span{
-			Text:   seg.CursorLabel,
-			Size:   13,
-			Weight: 600,
-			Color:  ui.RGBA(255, 255, 255, 0.99*alpha),
-		}
-		tw, th := p.MeasureText(240, labelSpan)
-		padX := float32(10.0)
-		padY := float32(5.0)
-		pillW := tw + padX*2
-		pillH := th + padY*2
-		pillX := px + 14.8*scale
-		pillY := py + 14.2*scale
-
-		rTL := float32(3.5)
-		rOther := min(pillH*0.44, 11.0)
-
-		// Soft pill shadow
-		pillShadow := buildAsymmetricRoundRect(pillX+0.5, pillY+2.2, pillW, pillH, rTL, rOther, rOther, rOther)
-		p.StrokePath(pillShadow, 3.2, ui.RGBA(15, 15, 24, 0.09*alpha))
-		p.FillPath(pillShadow, ui.RGBA(15, 15, 24, 0.20*alpha))
-
-		// Crisp white border + solid fill
-		pill := buildAsymmetricRoundRect(pillX, pillY, pillW, pillH, rTL, rOther, rOther, rOther)
-		p.StrokePath(pill, 3.0, ui.RGBA(255, 255, 255, 0.96*alpha))
-		p.FillPath(pill, toUIColor(fillCol, float64(alpha)))
-
-		// Symmetrically centered white label text (compensates for line-box descender space)
-		textX := pillX + padX
-		textY := pillY + (pillH-th)*0.5 - 2.2
-		p.RichText(textX, textY, tw+6, labelSpan)
+	var imgOpts ui.ImageOptions
+	if alpha < 0.999 {
+		imgOpts.Tint = ui.RGBA(255, 255, 255, alpha)
 	}
+	srcRect := ui.Rect{X: 0, Y: 0, W: sp.w, H: sp.h}
+	dstRect := ui.Rect{X: dstX, Y: dstY, W: dstW, H: dstH}
+	p.ImageRegion(sp.bm, srcRect, dstRect, imgOpts)
 }
 
 // drawKeystrokeHUDs renders restrained frosted keycap HUD pills anchored in the
