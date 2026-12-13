@@ -135,7 +135,8 @@ type SegmentClip struct {
 	CursorColor     string           `json:"cursor_color,omitempty"`
 	CursorLabel     string           `json:"cursor_label,omitempty"`
 	CursorTrack     []CursorPoint    `json:"cursor_track,omitempty"`
-	ClickRipples  []ClickRipple    `json:"click_ripples,omitempty"`
+	ClickStyle      string           `json:"click_style,omitempty"`
+	ClickRipples    []ClickRipple    `json:"click_ripples,omitempty"`
 	KeystrokeHUDs []KeystrokeHUD   `json:"keystroke_huds,omitempty"`
 }
 

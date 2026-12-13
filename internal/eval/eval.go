@@ -623,8 +623,8 @@ func (e *Evaluator) drawSegment(
 			// Subtle inner top highlight
 			p.Stroke(fr, toUIColor(pack.Frame.InnerHighlight, 0.45*a), radius, 1)
 
-			// Telemetry visuals inside the clipped window frame: click ripples + 4x supersampled vector cursor
-			drawClickRipples(p, seg, crop, fr, pack, frame, clipAlpha)
+			// Telemetry visuals inside the clipped window frame: click impact FX + 4x supersampled vector cursor
+			drawClickRipples(p, seg, crop, fr, pack, fps, frame, clipAlpha)
 			e.drawVectorCursor(p, stage, seg, crop, fr, frame, clipAlpha)
 		})
 

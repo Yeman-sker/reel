@@ -332,8 +332,8 @@ func compileTelemetryVisuals(
 		}
 	}
 
-	// 1. Click Ripples (~420ms duration)
-	rippleFrames := max(fps.MsToFrame(420), 6)
+	// 1. Click Impact FX (~300ms tight burst duration)
+	rippleFrames := max(fps.MsToFrame(300), 6)
 	if showRipples {
 		for _, ce := range clickEvs {
 			seg.ClickRipples = append(seg.ClickRipples, renderir.ClickRipple{
@@ -360,7 +360,7 @@ func compileTelemetryVisuals(
 		fadeInFrames := max(fps.MsToFrame(120), 2)
 		idleHoldFrames := max(fps.MsToFrame(1500), 15)
 		fadeOutFrames := max(fps.MsToFrame(350), 4)
-		pressFrames := max(fps.MsToFrame(160), 4)
+		pressFrames := max(fps.MsToFrame(220), 6)
 
 		for f := startFrame; f < endFrame; f++ {
 			for pIdx+1 < len(pointerEvs) && pointerEvs[pIdx+1].outFrame <= f {
@@ -401,15 +401,17 @@ func compileTelemetryVisuals(
 				continue
 			}
 
-			// Click press scale bounce (~0.86x dip at click moment, springing back to 1.0)
+			// 3-stage tactile click press curve:
+			// 0->45ms rapid compress to 0.78x, 45->130ms elastic rebound to 1.04x, 130->220ms settle to 1.00x
 			pressScale := 1.0
 			for _, ce := range clickEvs {
 				df := f - ce.outFrame
 				if df >= 0 && df < pressFrames {
-					u := float64(df) / float64(pressFrames)
-					// Dip to 0.86 at peak click compression and recover smoothly to 1.0
-					dip := math.Sin(u * math.Pi)
-					pressScale = math.Min(pressScale, 1.0-0.14*dip)
+					elapsedMs := float64(df) * 1000.0 / max(fps.FPS(), 1.0)
+					s := EvalClickPressScale(elapsedMs)
+					if math.Abs(s-1.0) > math.Abs(pressScale-1.0) {
+						pressScale = s
+					}
 				}
 			}
 
@@ -445,6 +447,32 @@ func compileTelemetryVisuals(
 				Keys:       keyLabel,
 			})
 		}
+	}
+}
+
+// EvalClickPressScale evaluates the 3-stage tactile click key-travel scale curve:
+//   - 0 -> 45ms: rapid compression 1.00 -> 0.78x
+//   - 45 -> 130ms: underdamped elastic rebound with overshoot 0.78 -> 1.04x
+//   - 130 -> 220ms: clean settle 1.04 -> 1.00x
+func EvalClickPressScale(elapsedMs float64) float64 {
+	if elapsedMs <= 0 || elapsedMs >= 220 {
+		return 1.0
+	}
+	smooth := func(t float64) float64 {
+		t = clamp01(t)
+		return t * t * (3.0 - 2.0*t)
+	}
+	switch {
+	case elapsedMs < 45.0:
+		t := elapsedMs / 45.0
+		easeOut := 1.0 - (1.0-t)*(1.0-t)
+		return 1.0 - 0.22*easeOut
+	case elapsedMs < 130.0:
+		t := (elapsedMs - 45.0) / 85.0
+		return 0.78 + 0.26*smooth(t)
+	default:
+		t := (elapsedMs - 130.0) / 90.0
+		return 1.04 - 0.04*smooth(t)
 	}
 }
 

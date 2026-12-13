@@ -138,3 +138,75 @@ func TestFigmaCursorColorPriorityAndCompile(t *testing.T) {
 
 	_ = take.SourceImage
 }
+
+func TestClickPressCurveAndStyles(t *testing.T) {
+	// Verify 3-stage tactile press curve: 0ms=1.0, 45ms=0.78, 130ms=1.04, 220ms=1.0
+	if got := compiler.EvalClickPressScale(0); got != 1.0 {
+		t.Fatalf("t=0ms: got %.3f, want 1.0", got)
+	}
+	if got := compiler.EvalClickPressScale(44.9); got < 0.77 || got > 0.79 {
+		t.Fatalf("t=45ms: got %.3f, want ~0.78", got)
+	}
+	if got := compiler.EvalClickPressScale(129.9); got < 1.03 || got > 1.05 {
+		t.Fatalf("t=130ms: got %.3f, want ~1.04", got)
+	}
+	if got := compiler.EvalClickPressScale(220.0); got != 1.0 {
+		t.Fatalf("t=220ms: got %.3f, want 1.0", got)
+	}
+
+	// Verify all 4 click styles + click_sfx compile and evaluate cleanly
+	tmp := t.TempDir()
+	takeDir := filepath.Join(tmp, "t1")
+	_ = os.MkdirAll(filepath.Join(takeDir, "media"), 0o755)
+	_ = os.MkdirAll(filepath.Join(takeDir, "telemetry"), 0o755)
+
+	srcImg := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	f, _ := os.Create(filepath.Join(takeDir, "media", "frame.png"))
+	_ = png.Encode(f, srcImg)
+	_ = f.Close()
+	_ = os.WriteFile(filepath.Join(takeDir, "manifest.json"), []byte(`{
+		"schema_version": 1, "id": "t1",
+		"source": {"kind": "image", "path": "media/frame.png", "width": 640, "height": 400, "duration_ms": 1000, "fps_num": 60, "fps_den": 1}
+	}`), 0o644)
+	_ = os.WriteFile(filepath.Join(takeDir, "telemetry", "events.jsonl"), []byte(
+		`{"t_ms":200,"kind":"click","x":0.5,"y":0.5}`+"\n",
+	), 0o644)
+
+	ev, err := NewEvaluator(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Close()
+
+	sfxOn := true
+	for _, style := range []string{"shutter", "detent", "pulse", "ripple"} {
+		proj := &authoring.Project{
+			SchemaVersion: authoring.SchemaVersion,
+			ID:            "click-" + style,
+			Title:         "Click " + style,
+			ClickStyle:    style,
+			ClickSFX:      &sfxOn,
+			Output:        authoring.OutputSpec{Width: 640, Height: 360, FPSNum: 60, FPSDen: 1},
+			Takes:         map[string]string{"t1": takeDir},
+			Composition: []authoring.Node{
+				{ID: "seg1", Kind: authoring.NodeSegment, DurationMs: 800, Segment: &authoring.SegmentSpec{Take: "t1"}},
+			},
+		}
+		res, err := compiler.Compile(context.Background(), compiler.CompileInput{Project: proj})
+		if err != nil {
+			t.Fatalf("Compile(%s) failed: %v", style, err)
+		}
+		if res.Timeline.Clips[0].Segment.ClickStyle != style {
+			t.Fatalf("got click_style=%q, want %q", res.Timeline.Clips[0].Segment.ClickStyle, style)
+		}
+		if len(res.Timeline.AudioMix) != 1 || res.Timeline.AudioMix[0].Path != "builtin://click-sfx" {
+			t.Fatalf("style %s: expected 1 builtin click-sfx track, got %+v", style, res.Timeline.AudioMix)
+		}
+		// Render at impact peak (+3 frames ~ 50ms) and mid-burst (+6 frames ~ 100ms)
+		for _, frame := range []int{13, 16, 20} {
+			if _, err := ev.EvalFrame(context.Background(), res.Timeline, frame); err != nil {
+				t.Fatalf("EvalFrame(%s, f=%d) failed: %v", style, frame, err)
+			}
+		}
+	}
+}

@@ -104,6 +104,7 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 
 	var clips []renderir.Clip
 	var transitions []renderir.TransitionClip
+	var clickSFXMix []renderir.AudioClip
 	var pendingTransition *authoring.Node
 
 	for _, node := range flatNodes {
@@ -273,6 +274,15 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			if cursorLabel == "" {
 				cursorLabel = strings.TrimSpace(in.Project.CursorLabel)
 			}
+			clickStyle := strings.ToLower(strings.TrimSpace(node.Segment.ClickStyle))
+			if clickStyle == "" {
+				clickStyle = strings.ToLower(strings.TrimSpace(in.Project.ClickStyle))
+			}
+			switch clickStyle {
+			case "shutter", "detent", "pulse", "ripple":
+			default:
+				clickStyle = "shutter"
+			}
 
 			segClip := &renderir.SegmentClip{
 				TakeID:          curTake.Manifest.ID,
@@ -292,6 +302,7 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				CursorStyle:     cursorStyle,
 				CursorColor:     cursorColor,
 				CursorLabel:     cursorLabel,
+				ClickStyle:      clickStyle,
 			}
 
 			// Compile Telemetry -> Visuals (smoothed cursor, click ripples, keystroke HUD)
@@ -305,6 +316,21 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				resolveBoolFlag(node.Segment.ShowRipples, in.Project.ShowRipples, true),
 				resolveBoolFlag(node.Segment.ShowKeystrokes, in.Project.ShowKeystrokes, true),
 			)
+
+			// Optional 18ms synthesized tactile micro-click SFX (role="sfx", never ducks BGM)
+			if resolveBoolFlag(node.Segment.ClickSFX, in.Project.ClickSFX, false) {
+				sfxFrames := max(fps.MsToFrame(24), 2)
+				for idx, rip := range segClip.ClickRipples {
+					clickSFXMix = append(clickSFXMix, renderir.AudioClip{
+						ID:         fmt.Sprintf("sfx-click-%s-%d", node.ID, idx+1),
+						Path:       "builtin://click-sfx",
+						Role:       "sfx",
+						StartFrame: rip.Frame,
+						EndFrame:   min(rip.Frame+sfxFrames, endFrame),
+						GainDB:     0,
+					})
+				}
+			}
 
 			// Solve Camera Cues
 			for idx, cue := range node.Segment.Camera {
@@ -528,6 +554,7 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			Loop:       tr.Loop,
 		})
 	}
+	audioMix = append(audioMix, clickSFXMix...)
 
 	wallpaper := strings.TrimSpace(in.Project.Wallpaper)
 	if wallpaper != "" && !filepath.IsAbs(wallpaper) && in.BaseDir != "" {

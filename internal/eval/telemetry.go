@@ -23,13 +23,32 @@ func ProjectPointToStage(nx, ny, srcW, srcH float64, crop renderir.Rect, fr ui.R
 	return fr.X + float32(u)*fr.W, fr.Y + float32(v)*fr.H, true
 }
 
-// drawClickRipples renders dual-ring expanding accent ripples for clicks active at frame.
+func easeOutExpo(t float64) float64 {
+	t = clamp01(t)
+	if t >= 1.0 {
+		return 1.0
+	}
+	return 1.0 - math.Pow(2.0, -10.0*t)
+}
+
+func easeOutCubic(t float64) float64 {
+	t = clamp01(t)
+	inv := 1.0 - t
+	return 1.0 - inv*inv*inv
+}
+
+// drawClickRipples renders high-impact click visual primitives anchored at the cursor tip:
+//   - "shutter" (default): 0-55ms impact flash core + 6 radial spark ticks + fast shockwave ring
+//   - "detent": imploding glass detent disc (13->5px) + single sharp outer shockwave ring
+//   - "pulse": bright pure-white inner ring + 35ms lagging product-accent outer high-energy ring
+//   - "ripple": legacy dual-ring expanding ripple
 func drawClickRipples(
 	p *ui.Painter,
 	seg *renderir.SegmentClip,
 	crop renderir.Rect,
 	fr ui.Rect,
 	pack theme.Pack,
+	fps float64,
 	frame int,
 	clipAlpha float32,
 ) {
@@ -39,6 +58,20 @@ func drawClickRipples(
 	srcW := float64(seg.SourceWidth)
 	srcH := float64(seg.SourceHeight)
 	accent := pack.Stage.Accent
+	if seg.CursorColor != "" {
+		if col, ok := theme.ParseHexColor(seg.CursorColor); ok {
+			accent = col
+		}
+	} else if seg.AccentColor != "" {
+		if col, ok := theme.ParseHexColor(seg.AccentColor); ok {
+			accent = col
+		}
+	}
+	style := seg.ClickStyle
+	if style == "" {
+		style = "shutter"
+	}
+	invFPSMs := 1000.0 / max(fps, 1.0)
 
 	for _, rip := range seg.ClickRipples {
 		df := frame - rip.Frame
@@ -49,23 +82,120 @@ func drawClickRipples(
 		if !ok {
 			continue
 		}
-		u := float64(df) / float64(max(rip.DurationFrames, 1))
-		// Cubic ease-out expansion
-		ease := 1.0 - math.Pow(1.0-u, 3)
-		fade := math.Pow(1.0-u, 1.5) * float64(clipAlpha)
+		elapsedMs := float64(df) * invFPSMs
+		ca := float64(clipAlpha)
 
-		// Outer soft halo ring
-		rOuter := float32(10.0 + ease*48.0)
-		var outer ui.Path
-		outer.Circle(cx, cy, rOuter)
-		p.FillPath(&outer, toUIColor(accent, 0.16*fade))
-		p.StrokePath(&outer, float32(2.6*(1.0-0.45*u)), toUIColor(accent, 0.78*fade))
+		switch style {
+		case "ripple":
+			u := float64(df) / float64(max(rip.DurationFrames, 1))
+			ease := easeOutCubic(u)
+			fade := math.Pow(1.0-u, 1.5) * ca
 
-		// Inner crisp accent ring
-		rInner := float32(6.0 + ease*28.0)
-		var inner ui.Path
-		inner.Circle(cx, cy, rInner)
-		p.StrokePath(&inner, float32(2.0*(1.0-0.3*u)), toUIColor(accent, 0.92*fade))
+			var outer ui.Path
+			outer.Circle(cx, cy, float32(10.0+ease*48.0))
+			p.FillPath(&outer, toUIColor(accent, 0.16*fade))
+			p.StrokePath(&outer, float32(2.6*(1.0-0.45*u)), toUIColor(accent, 0.78*fade))
+
+			var inner ui.Path
+			inner.Circle(cx, cy, float32(6.0+ease*28.0))
+			p.StrokePath(&inner, float32(2.0*(1.0-0.3*u)), toUIColor(accent, 0.92*fade))
+
+		case "detent":
+			// B. Glass Detent: imploding specular core (13px -> 5px) + single sharp outer ring (8px -> 38px)
+			if elapsedMs < 175.0 {
+				uCore := elapsedMs / 175.0
+				rCore := float32(13.0 - 8.0*easeOutExpo(uCore))
+				coreFade := math.Pow(1.0-uCore, 1.35) * ca
+				var disc ui.Path
+				disc.Circle(cx, cy, rCore)
+				p.FillPath(&disc, toUIColor(accent, 0.26*coreFade))
+				p.FillPath(&disc, ui.RGBA(255, 255, 255, float32(0.42*coreFade)))
+				p.StrokePath(&disc, 1.3, ui.RGBA(255, 255, 255, float32(0.72*coreFade)))
+			}
+			if elapsedMs < 295.0 {
+				uRing := elapsedMs / 295.0
+				rRing := float32(8.0 + 30.0*easeOutExpo(uRing))
+				ringFade := math.Pow(1.0-uRing, 1.45) * ca
+				ringW := float32(2.6 - 2.2*uRing)
+				var ring ui.Path
+				ring.Circle(cx, cy, rRing)
+				p.StrokePath(&ring, ringW, toUIColor(accent, 0.92*ringFade))
+			}
+
+		case "pulse":
+			// C. High-Energy Dual Pulse: bright pure-white inner ring + 35ms lagging product-accent outer ring
+			if elapsedMs < 245.0 {
+				u1 := elapsedMs / 245.0
+				r1 := float32(5.0 + 27.0*easeOutExpo(u1))
+				f1 := math.Pow(1.0-u1, 1.35) * ca
+				w1 := float32(2.8 - 2.3*u1)
+				var inner ui.Path
+				inner.Circle(cx, cy, r1)
+				p.StrokePath(&inner, w1+3.6, toUIColor(accent, 0.22*f1))
+				p.StrokePath(&inner, w1, ui.RGBA(255, 255, 255, float32(0.96*f1)))
+			}
+			if elapsedMs >= 35.0 && elapsedMs < 300.0 {
+				u2 := (elapsedMs - 35.0) / 265.0
+				r2 := float32(7.0 + 39.0*easeOutExpo(u2))
+				f2 := math.Pow(1.0-u2, 1.45) * ca
+				w2 := float32(3.0 - 2.5*u2)
+				var outer ui.Path
+				outer.Circle(cx, cy, r2)
+				p.StrokePath(&outer, w2+4.5, toUIColor(accent, 0.18*f2))
+				p.StrokePath(&outer, w2, toUIColor(accent, 0.94*f2))
+			}
+
+		default: // "shutter" (A. Optical Shutter Impact)
+			// 1. 0-55ms bright pure-white impact flash core (r: 4px -> 9px)
+			if elapsedMs < 55.0 {
+				uFlash := elapsedMs / 55.0
+				rFlash := float32(4.0 + 5.0*easeOutExpo(uFlash))
+				fFlash := (1.0 - uFlash*uFlash) * ca
+				var halo ui.Path
+				halo.Circle(cx, cy, rFlash+3.5)
+				p.FillPath(&halo, toUIColor(accent, 0.30*fFlash))
+				var core ui.Path
+				core.Circle(cx, cy, rFlash)
+				p.FillPath(&core, ui.RGBA(255, 255, 255, float32(0.95*fFlash)))
+			}
+
+			// 2. 0-280ms high-velocity shockwave ring (3.2px -> 0.5px)
+			if elapsedMs < 280.0 {
+				uRing := elapsedMs / 280.0
+				rRing := float32(6.0 + 38.0*easeOutExpo(uRing))
+				fRing := math.Pow(1.0-uRing, 1.4) * ca
+				wRing := float32(3.2 - 2.7*uRing)
+				var ring ui.Path
+				ring.Circle(cx, cy, rRing)
+				p.StrokePath(&ring, wRing, toUIColor(accent, 0.90*fRing))
+			}
+
+			// 3. 25-220ms 6 crisp radial spark ticks (60° spacing, rotated +18° to clear dart body)
+			if elapsedMs >= 25.0 && elapsedMs < 220.0 {
+				uTick := (elapsedMs - 25.0) / 195.0
+				rOut := 11.0 + 33.0*easeOutExpo(uTick)
+				rIn := 7.0 + 36.0*easeOutCubic(uTick)
+				if rOut > rIn+1.0 {
+					fTick := math.Pow(1.0-uTick, 1.25) * ca
+					wTick := float32(2.4 - 1.6*uTick)
+					const baseAngle = 18.0 * math.Pi / 180.0
+					for k := 0; k < 6; k++ {
+						ang := baseAngle + float64(k)*(math.Pi/3.0)
+						cosA, sinA := math.Cos(ang), math.Sin(ang)
+						x0 := cx + float32(rIn*cosA)
+						y0 := cy + float32(rIn*sinA)
+						x1 := cx + float32(rOut*cosA)
+						y1 := cy + float32(rOut*sinA)
+						var tick ui.Path
+						tick.Cap(ui.RoundCap)
+						tick.MoveTo(x0, y0)
+						tick.LineTo(x1, y1)
+						p.StrokePath(&tick, wTick+1.2, toUIColor(accent, 0.72*fTick))
+						p.StrokePath(&tick, max(wTick*0.65, 0.7), ui.RGBA(255, 255, 255, float32(0.95*fTick)))
+					}
+				}
+			}
+		}
 	}
 }
 

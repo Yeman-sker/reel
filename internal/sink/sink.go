@@ -140,12 +140,18 @@ func RenderMP4(
 			if ac.Path == "" {
 				continue
 			}
-			if _, err := os.Stat(ac.Path); err != nil {
-				continue
-			}
-			pcm, err := audio.DecodeFileToPCM48k(ctx, ac.Path)
-			if err != nil {
-				return nil, fmt.Errorf("sink: decode audio track %q: %w", ac.ID, err)
+			var pcm []float32
+			if ac.Path == audio.BuiltinClickSFX {
+				pcm = audio.SynthesizeClickSFX()
+			} else {
+				if _, err := os.Stat(ac.Path); err != nil {
+					continue
+				}
+				var err error
+				pcm, err = audio.DecodeFileToPCM48k(ctx, ac.Path)
+				if err != nil {
+					return nil, fmt.Errorf("sink: decode audio track %q: %w", ac.ID, err)
+				}
 			}
 			startMs := tl.FPS.FrameToMs(ac.StartFrame)
 			endMs := tl.FPS.FrameToMs(ac.EndFrame)
