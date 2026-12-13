@@ -11,7 +11,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reel/internal/cursormotion"
 	"reel/pkg/take"
 )
 
@@ -408,27 +408,26 @@ func (s *webSession) resolveActionTarget(ctx context.Context, st ActionStep) (px
 
 func (s *webSession) smoothMoveTo(ctx context.Context, dstX, dstY float64, dur time.Duration) bool {
 	startX, startY := s.curX, s.curY
-	dist := math.Hypot(dstX-startX, dstY-startY)
-	vpDiag := math.Hypot(s.bounds.W, s.bounds.H)
-	if vpDiag <= 0 {
-		vpDiag = 1600
+	durMs := float64(dur) / float64(time.Millisecond)
+	if durMs <= 0 {
+		// Use Fitts's law duration automatically via cursormotion.PlanMove
+		durMs = 0
 	}
-	normDist := dist / vpDiag
-	// Adaptive minimum duration so long glides stay silky-smooth at ~60Hz with small per-step deltas.
-	minDur := time.Duration(140+normDist*360) * time.Millisecond
-	if dur <= 0 {
-		dur = minDur
-	} else if dur < minDur {
-		dur = minDur
+	samples := cursormotion.PlanMove(cursormotion.PlanOptions{
+		From:        cursormotion.Pt{X: startX, Y: startY},
+		To:          cursormotion.Pt{X: dstX, Y: dstY},
+		Style:       cursormotion.StyleSignatureArc,
+		DurationMs:  durMs,
+		TargetWidth: 36,
+		CoordScale:  1.0,
+		SampleHz:    60.0,
+	})
+	if len(samples) <= 1 {
+		s.curX, s.curY = dstX, dstY
+		return true
 	}
-	steps := max(int(math.Ceil(float64(dur)/float64(16*time.Millisecond))), 10)
-	stepDur := dur / time.Duration(steps)
-	for i := 1; i <= steps; i++ {
-		t := float64(i) / float64(steps)
-		// Quintic smootherstep ease-in-out for organic 60fps pointer glide.
-		ease := t * t * t * (t*(t*6-15) + 10)
-		nx := startX + (dstX-startX)*ease
-		ny := startY + (dstY-startY)*ease
+	for i := 1; i < len(samples); i++ {
+		nx, ny := samples[i].X, samples[i].Y
 		_, _ = s.cdp.Call(ctx, "Input.dispatchMouseEvent", map[string]any{
 			"type": "mouseMoved",
 			"x":    nx,
@@ -436,7 +435,11 @@ func (s *webSession) smoothMoveTo(ctx context.Context, dstX, dstY float64, dur t
 		})
 		s.telemetry.RecordEventAt(time.Now(), nx, ny, take.EventMove, "", "", nil)
 		s.curX, s.curY = nx, ny
-		if !s.sleepOrStop(stepDur) {
+		dtMs := samples[i].TMs - samples[i-1].TMs
+		if dtMs < 4 {
+			dtMs = 16
+		}
+		if !s.sleepOrStop(time.Duration(dtMs*float64(time.Millisecond))) {
 			return false
 		}
 	}

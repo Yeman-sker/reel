@@ -340,15 +340,47 @@ func (e *Evaluator) drawVectorCursor(
 		return
 	}
 
+	// Optional smooth tapered Comet Trail flowing softly from the dart's tail (zero harsh beads)
+	if len(pt.Trail) > 0 {
+		trailCol := ResolveFigmaCursorColor(seg)
+		srcW := float64(seg.SourceWidth)
+		srcH := float64(seg.SourceHeight)
+		// Anchor trail head slightly behind the needle tip inside the dart body
+		tailOffX := float32(7.0)
+		tailOffY := float32(9.0)
+		prevX, prevY := px+tailOffX, py+tailOffY
+		n := len(pt.Trail)
+		for i, tp := range pt.Trail {
+			tx, ty, vis := ProjectPointToStage(tp.X, tp.Y, srcW, srcH, crop, fr)
+			if !vis {
+				break
+			}
+			tx += tailOffX
+			ty += tailOffY
+			frac := 1.0 - float64(i)/float64(max(n, 1))
+			segAlpha := clamp01(tp.Alpha * float64(alpha) * 0.36)
+			if segAlpha > 0.008 {
+				segW := float32(1.4 + 6.2*frac*frac)
+				var segPath ui.Path
+				segPath.Cap(ui.RoundCap)
+				segPath.MoveTo(prevX, prevY)
+				segPath.LineTo(tx, ty)
+				p.StrokePath(&segPath, segW+3.0, toUIColor(trailCol, segAlpha*0.35))
+				p.StrokePath(&segPath, segW, toUIColor(trailCol, segAlpha))
+			}
+			prevX, prevY = tx, ty
+		}
+	}
+
 	var dstX, dstY, dstW, dstH float32
-	if math.Abs(float64(press-1.0)) < 0.002 {
-		// 1:1 pixel-snapped blit on resting/gliding frames for maximum razor sharpness
+	if math.Abs(float64(press-1.0)) < 0.002 && math.Abs(pt.HeadingRad) < 0.002 {
+		// 1:1 pixel-snapped blit on resting/upright frames for maximum razor sharpness
 		dstX = float32(math.Round(float64(px))) - sp.tipX
 		dstY = float32(math.Round(float64(py))) - sp.tipY
 		dstW = sp.w
 		dstH = sp.h
 	} else {
-		// Tip-anchored click compression (~0.86x) pinned strictly at (px, py)
+		// Tip-anchored click compression (~0.78x..1.04x) pinned strictly at (px, py)
 		dstW = sp.w * press
 		dstH = sp.h * press
 		dstX = px - sp.tipX*press
@@ -361,7 +393,15 @@ func (e *Evaluator) drawVectorCursor(
 	}
 	srcRect := ui.Rect{X: 0, Y: 0, W: sp.w, H: sp.h}
 	dstRect := ui.Rect{X: dstX, Y: dstY, W: dstW, H: dstH}
-	p.ImageRegion(sp.bm, srcRect, dstRect, imgOpts)
+
+	if math.Abs(pt.HeadingRad) >= 0.002 {
+		bankDeg := float32(clampRange(pt.HeadingRad*180.0/math.Pi, -8.0, 8.0))
+		p.Transform(ui.Rotation(bankDeg), px, py, func() {
+			p.ImageRegion(sp.bm, srcRect, dstRect, imgOpts)
+		})
+	} else {
+		p.ImageRegion(sp.bm, srcRect, dstRect, imgOpts)
+	}
 }
 
 // drawKeystrokeHUDs renders restrained frosted keycap HUD pills anchored in the

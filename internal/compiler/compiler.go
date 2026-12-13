@@ -274,6 +274,24 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 			if cursorLabel == "" {
 				cursorLabel = strings.TrimSpace(in.Project.CursorLabel)
 			}
+			cursorMotion := strings.ToLower(strings.TrimSpace(node.Segment.CursorMotion))
+			if cursorMotion == "" {
+				cursorMotion = strings.ToLower(strings.TrimSpace(in.Project.CursorMotion))
+			}
+			switch cursorMotion {
+			case "signature_arc", "spring_settle", "magnetic", "comet_swoop", "adaptive":
+			default:
+				cursorMotion = "signature_arc"
+			}
+			defaultTrail := cursorMotion == "comet_swoop"
+			cursorTrail := resolveBoolFlag(node.Segment.CursorTrail, in.Project.CursorTrail, defaultTrail)
+			cursorHeading := strings.ToLower(strings.TrimSpace(node.Segment.CursorHeading))
+			if cursorHeading == "" {
+				cursorHeading = strings.ToLower(strings.TrimSpace(in.Project.CursorHeading))
+			}
+			if cursorHeading != "fixed" {
+				cursorHeading = "bank"
+			}
 			clickStyle := strings.ToLower(strings.TrimSpace(node.Segment.ClickStyle))
 			if clickStyle == "" {
 				clickStyle = strings.ToLower(strings.TrimSpace(in.Project.ClickStyle))
@@ -302,6 +320,9 @@ func Compile(ctx context.Context, in CompileInput) (*CompileResult, error) {
 				CursorStyle:     cursorStyle,
 				CursorColor:     cursorColor,
 				CursorLabel:     cursorLabel,
+				CursorMotion:    cursorMotion,
+				CursorTrail:     cursorTrail,
+				CursorHeading:   cursorHeading,
 				ClickStyle:      clickStyle,
 			}
 

@@ -93,12 +93,20 @@ type SpeedSegment struct {
 	Rate       float64 `json:"rate"`
 }
 
+type TrailPoint struct {
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Alpha float64 `json:"alpha"`
+}
+
 type CursorPoint struct {
-	Frame      int     `json:"frame"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	Opacity    float64 `json:"opacity"`
-	PressScale float64 `json:"press_scale"`
+	Frame      int          `json:"frame"`
+	X          float64      `json:"x"`
+	Y          float64      `json:"y"`
+	Opacity    float64      `json:"opacity"`
+	PressScale float64      `json:"press_scale"`
+	HeadingRad float64      `json:"heading_rad,omitempty"`
+	Trail      []TrailPoint `json:"trail,omitempty"`
 }
 
 type ClickRipple struct {
@@ -134,6 +142,9 @@ type SegmentClip struct {
 	CursorStyle     string           `json:"cursor_style,omitempty"`
 	CursorColor     string           `json:"cursor_color,omitempty"`
 	CursorLabel     string           `json:"cursor_label,omitempty"`
+	CursorMotion    string           `json:"cursor_motion,omitempty"`
+	CursorTrail     bool             `json:"cursor_trail,omitempty"`
+	CursorHeading   string           `json:"cursor_heading,omitempty"`
 	CursorTrack     []CursorPoint    `json:"cursor_track,omitempty"`
 	ClickStyle      string           `json:"click_style,omitempty"`
 	ClickRipples    []ClickRipple    `json:"click_ripples,omitempty"`

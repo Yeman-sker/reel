@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"reel/internal/cursormotion"
 	"reel/pkg/authoring"
 	"reel/pkg/renderir"
 	"reel/pkg/take"
@@ -345,42 +346,142 @@ func compileTelemetryVisuals(
 		}
 	}
 
-	// 2. Critically-damped spring cursor smoothing + idle fade + click press bounce
+	// 2. Cua human-factors cursor trajectory synthesis (organic Bézier arcs, Fitts timing,
+	//    follow-through/spring/magnetic settle, heading bank <= ±8°, and optional comet trail).
 	if showCursor && len(pointerEvs) > 0 {
-		dt := 1.0 / max(fps.FPS(), 1.0)
-		const stiffness = 280.0
-		const damping = 33.47 // 2 * sqrt(280) -> critically damped (smooth, zero overshoot)
+		fpsVal := max(fps.FPS(), 1.0)
+		style := cursormotion.NormalizeStyle(seg.CursorMotion)
+		headingFixed := seg.CursorHeading == "fixed"
+		coordScale := float64(max(seg.SourceWidth, 1280))
 
-		x, y := pointerEvs[0].ev.X, pointerEvs[0].ev.Y
-		vx, vy := 0.0, 0.0
-		firstFrame := pointerEvs[0].outFrame
-		lastActiveFrame := firstFrame
-		pIdx := 0
+		// Extract gesture anchor waypoints (collapsing collinear/straight intermediate move points
+		// so both sparse click scripts and dense linear recordings receive authentic Cua kinematics).
+		type anchorPt struct {
+			frame int
+			x, y  float64
+		}
+		var anchors []anchorPt
+		anchors = append(anchors, anchorPt{frame: pointerEvs[0].outFrame, x: pointerEvs[0].ev.X, y: pointerEvs[0].ev.Y})
+		pauseFrames := max(fps.MsToFrame(90), 4)
+		for i := 1; i < len(pointerEvs); i++ {
+			cur := pointerEvs[i]
+			prev := pointerEvs[i-1]
+			isClick := cur.ev.Kind == take.EventClick
+			isLast := i == len(pointerEvs)-1
+			gap := cur.outFrame - prev.outFrame
+			moved := math.Hypot(cur.ev.X-prev.ev.X, cur.ev.Y-prev.ev.Y)
+			if isClick || isLast || gap >= pauseFrames || (moved < 0.0015 && i+1 < len(pointerEvs) && math.Hypot(pointerEvs[i+1].ev.X-cur.ev.X, pointerEvs[i+1].ev.Y-cur.ev.Y) > 0.005) {
+				last := anchors[len(anchors)-1]
+				if cur.outFrame > last.frame {
+					anchors = append(anchors, anchorPt{frame: cur.outFrame, x: cur.ev.X, y: cur.ev.Y})
+				} else {
+					anchors[len(anchors)-1] = anchorPt{frame: cur.outFrame, x: cur.ev.X, y: cur.ev.Y}
+				}
+			}
+		}
+
+		// Build per-frame Cua planned positions & headings across [firstFrame, endFrame)
+		type plannedFrame struct {
+			x, y       float64
+			headingRad float64
+			speedNorm  float64
+			active     bool
+		}
+		firstFrame := anchors[0].frame
+		totalSpan := max(endFrame-firstFrame, 1)
+		planned := make([]plannedFrame, totalSpan)
+
+		// Fill initial anchor
+		for idx := range planned {
+			planned[idx] = plannedFrame{x: anchors[0].x, y: anchors[0].y}
+		}
+
+		for i := 0; i < len(anchors)-1; i++ {
+			a := anchors[i]
+			b := anchors[i+1]
+			spanFrames := b.frame - a.frame
+			if spanFrames <= 0 {
+				continue
+			}
+			distNorm := math.Hypot(b.x-a.x, b.y-a.y)
+			if distNorm < 0.002 {
+				for f := a.frame; f <= b.frame && f < endFrame; f++ {
+					planned[f-firstFrame] = plannedFrame{x: b.x, y: b.y, active: false}
+				}
+				continue
+			}
+
+			// Compute Cua trajectory over the exact available span (capped by Fitts when long pause)
+			spanMs := float64(spanFrames) * 1000.0 / fpsVal
+			fittsMs := cursormotion.FittsDurationMs(distNorm*coordScale, 36.0, 1.0)
+			moveMs := spanMs
+			if spanMs > fittsMs*1.35 {
+				// Long pause before click: glide gracefully in Fitts time, then rest cleanly at target
+				moveMs = fittsMs
+			}
+			samples := cursormotion.PlanMove(cursormotion.PlanOptions{
+				From:         cursormotion.Pt{X: a.x, Y: a.y},
+				To:           cursormotion.Pt{X: b.x, Y: b.y},
+				Style:        style,
+				DurationMs:   moveMs,
+				TargetWidth:  0.03,
+				CoordScale:   coordScale,
+				SampleHz:     fpsVal,
+				Seed:         seg.TakeID,
+				MaxBankDeg:   8.0,
+				HeadingFixed: headingFixed,
+			})
+			moveFrames := max(int(math.Round(moveMs*fpsVal/1000.0)), 1)
+			for df := 0; df <= spanFrames; df++ {
+				f := a.frame + df
+				if f >= endFrame {
+					break
+				}
+				if df <= moveFrames && len(samples) > 0 {
+					u := float64(df) / float64(moveFrames)
+					sIdx := int(math.Round(u * float64(len(samples)-1)))
+					if sIdx < 0 {
+						sIdx = 0
+					}
+					if sIdx >= len(samples) {
+						sIdx = len(samples) - 1
+					}
+					s := samples[sIdx]
+					planned[f-firstFrame] = plannedFrame{
+						x:          clamp01(s.X),
+						y:          clamp01(s.Y),
+						headingRad: s.HeadingBankRad,
+						speedNorm:  s.SpeedNorm,
+						active:     true,
+					}
+				} else {
+					planned[f-firstFrame] = plannedFrame{x: clamp01(b.x), y: clamp01(b.y), active: false}
+				}
+			}
+		}
+		// Hold final anchor position through segment end
+		lastA := anchors[len(anchors)-1]
+		for f := lastA.frame; f < endFrame; f++ {
+			if f >= firstFrame {
+				planned[f-firstFrame] = plannedFrame{x: clamp01(lastA.x), y: clamp01(lastA.y)}
+			}
+		}
 
 		fadeInFrames := max(fps.MsToFrame(120), 2)
 		idleHoldFrames := max(fps.MsToFrame(1500), 15)
 		fadeOutFrames := max(fps.MsToFrame(350), 4)
 		pressFrames := max(fps.MsToFrame(220), 6)
+		lastActiveFrame := firstFrame
+		pIdx := 0
 
-		for f := startFrame; f < endFrame; f++ {
+		for f := firstFrame; f < endFrame; f++ {
 			for pIdx+1 < len(pointerEvs) && pointerEvs[pIdx+1].outFrame <= f {
 				pIdx++
 				lastActiveFrame = pointerEvs[pIdx].outFrame
 			}
-			if f < firstFrame {
-				continue
-			}
-			tx, ty := pointerEvs[pIdx].ev.X, pointerEvs[pIdx].ev.Y
-
-			// Sub-step spring integration (2 substeps per frame for numerical stability)
-			subDt := dt / 2.0
-			for s := 0; s < 2; s++ {
-				ax := (tx-x)*stiffness - vx*damping
-				ay := (ty-y)*stiffness - vy*damping
-				vx += ax * subDt
-				vy += ay * subDt
-				x += vx * subDt
-				y += vy * subDt
+			pf := planned[f-firstFrame]
+			if pf.active {
+				lastActiveFrame = f
 			}
 
 			// Compute opacity (fade in from first event, fade out gracefully after idle)
@@ -401,13 +502,12 @@ func compileTelemetryVisuals(
 				continue
 			}
 
-			// 3-stage tactile click press curve:
-			// 0->45ms rapid compress to 0.78x, 45->130ms elastic rebound to 1.04x, 130->220ms settle to 1.00x
+			// 3-stage tactile click press curve
 			pressScale := 1.0
 			for _, ce := range clickEvs {
 				df := f - ce.outFrame
 				if df >= 0 && df < pressFrames {
-					elapsedMs := float64(df) * 1000.0 / max(fps.FPS(), 1.0)
+					elapsedMs := float64(df) * 1000.0 / fpsVal
 					s := EvalClickPressScale(elapsedMs)
 					if math.Abs(s-1.0) > math.Abs(pressScale-1.0) {
 						pressScale = s
@@ -415,12 +515,33 @@ func compileTelemetryVisuals(
 				}
 			}
 
+			// Optional short tapered comet trail (8 trailing samples when moving)
+			var trail []renderir.TrailPoint
+			if seg.CursorTrail && pf.speedNorm > 0.08 {
+				const maxTrail = 8
+				curIdx := f - firstFrame
+				for k := 1; k <= maxTrail && curIdx-k >= 0; k++ {
+					tp := planned[curIdx-k]
+					if math.Hypot(tp.x-pf.x, tp.y-pf.y) < 0.001 {
+						continue
+					}
+					frac := 1.0 - float64(k)/float64(maxTrail+1)
+					trail = append(trail, renderir.TrailPoint{
+						X:     tp.x,
+						Y:     tp.y,
+						Alpha: frac * frac * pf.speedNorm,
+					})
+				}
+			}
+
 			seg.CursorTrack = append(seg.CursorTrack, renderir.CursorPoint{
 				Frame:      f,
-				X:          clamp01(x),
-				Y:          clamp01(y),
+				X:          pf.x,
+				Y:          pf.y,
 				Opacity:    opacity,
 				PressScale: pressScale,
+				HeadingRad: pf.headingRad,
+				Trail:      trail,
 			})
 		}
 	}
